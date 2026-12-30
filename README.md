@@ -1,62 +1,60 @@
 # Scan to Text
 
-Scan to Text reads scanned books and articles and gives you the text as a PDF, an ODT or a plain text file. It runs on Linux, Android and Mac. Your scan stays as it is, and the reading happens on your own device.
+Turns scanned books into text you can search and copy. It saves a PDF, an ODT or a plain text file, and the scan itself is never changed. Everything is read on your own computer or phone, so nothing gets uploaded.
 
-It was made for old theology books: small type, two columns, notes in the margin, Latin and Greek mixed into English. Ordinary books are easier.
+It was made for old theology books, which tend to have small type in two columns, margin notes, and Latin or Greek in the middle of an English sentence. Modern books are a lot easier.
 
-## Install
+## Installing
 
-Installers are under Releases.
+Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/releases).
 
-**Linux (Flatpak)**
+### Linux
 
     flatpak install --user ScanToText-1.2.0-x86_64.flatpak
     flatpak run local.scantotext.ScanToText
 
-If you don't have the GNOME 51 runtime, Flatpak fetches it from Flathub.
+This also downloads the GNOME 51 runtime from Flathub if you don't have it.
 
-**Android**
+### Android
 
-Copy `ScanToText-1.2.0-android-arm64.apk` to the phone and open it. Android will ask you to allow the installation, since the app isn't from Google Play. It needs Android 8 or later on a 64-bit ARM phone or tablet.
+Copy the `.apk` to your phone and open it. Android will warn you because it isn't from Google Play. You need Android 8 or newer and a 64-bit ARM phone, which is nearly all of them. So far it has only been tried on an emulator.
 
-**Mac**
+### Mac
 
-Unpack `ScanToText-1.2.0-mac.zip` and run this in the unpacked folder:
+Nobody has run this on a Mac yet. If you try it, please open an issue and say what happened.
+
+Unzip `ScanToText-1.2.0-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
-It downloads about 350 MB and puts Scan to Text in the Applications folder inside your home folder. To remove it, run the same command with `--uninstall`. It needs macOS 12 or later. Nobody has run it on a Mac yet, so expect problems, and please report them.
+It downloads about 350 MB and needs macOS 12 or newer. The app ends up in the Applications folder inside your home folder. Add `--uninstall` to the same command to get rid of it.
 
-## Use
+## Using it
 
-Open a scan and press "Choose tools for me". The program looks at a few pages, picks the settings and says why it picked them. Then press Convert, and export when it finishes.
+Open a scan, press "Choose tools for me", then Convert. When it's done, press Export.
 
-Read the result against the scan before you quote it.
+Check the result against the scan before you quote from it. There will be mistakes, and more of them in Latin and Greek.
 
-## Photos of pages
+Photos of pages work too. Take one page per photo, from straight above, with decent light. Slanted or curved pages get straightened out, but blurry ones come out badly and it can't split a photo of an open book into two pages. The Android app can take the photos itself.
 
-You can also use photos. The program finds the page, straightens it, evens out the light and flattens curved lines. On Android, "Photograph pages" opens the camera and keeps going until you press back. You can add pictures you already have to the same list.
+## Fixing mistakes
 
-Photograph one page at a time, from straight above, in good light. Blurry photos come out badly, and an open book with both pages in one photo doesn't work yet.
+Press Check after converting. "Double-check and fix" looks at the scan again wherever a word isn't in the dictionary or was hard to read. "Review" shows you the words it still isn't sure about, each with a picture of how it was printed, and you type the right one.
 
-## Checking the text
-
-There are three ways to check a finished text, all under Check:
-
-- "Double-check and fix" goes back to the scan for words that aren't in a dictionary or were hard to read. It fixes clear mistakes and lists the rest.
-- "Review" shows you each doubtful word next to its picture, so you can keep it or change it.
-- "Confirm with a local model" has a second program read the same lines and tells you how often the two agree. They can both be wrong about the same word.
-
-The model for the last one is GLM-OCR, a separate download of about 1.4 GB. The program shows you where to get it and how to select it the first time you start it. You can skip that and come back later through the menu, or through Help on Android. These are the two files:
+You can also have a second program, GLM-OCR, read the same lines and see where the two disagree. This is slow, especially on a phone. It's a 1.4 GB download in two files:
 
 - https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/main/GLM-OCR-Q8_0.gguf
 - https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/main/mmproj-GLM-OCR-Q8_0.gguf
 
-The model likes to modernise old spelling and is poor at Greek, so it can only replace a word by itself when the old word is unknown and the new one is in a dictionary.
+The app shows you how to add them when you first open it. GLM-OCR likes to modernise old spelling and is bad at Greek. When both programs agree they can still both be wrong.
 
-## What it does badly
+## Known problems
 
-Hebrew, Fraktur, small Greek notes and raised note numbers. It also won't notice a misreading that happens to be a real word.
+- Hebrew doesn't work.
+- Fraktur is full of errors.
+- Small Greek footnotes and raised note numbers are often wrong.
+- If a misread word happens to be a real word, nothing will flag it.
+- On Android, closing the app during the GLM-OCR check loses that conversion.
 
 ## Command line
 
@@ -66,34 +64,36 @@ Hebrew, Fraktur, small Greek notes and raised note numbers. It also won't notice
     scan-to-text convert book.pdf --auto --with doublecheck --model MODELFOLDER --confirm-lines 60 --review open.tsv -o book.odt
     scan-to-text tools
 
-Add `--work FOLDER` if you want to stop and carry on later. `--json` prints a report. The exit code is 0 when everything worked, 1 if some pages failed, 2 for a wrong command or an unreadable file, and 3 if it was stopped.
+`--work FOLDER` lets you stop a long book and pick it up later. `--json` prints a report.
 
-The Flatpak has to be told which folder it may use:
+Exit codes: 0 is fine, 1 means some pages failed, 2 is a bad command or a file it can't read, 3 means it was stopped.
+
+With the Flatpak you have to say which folder it can use:
 
     flatpak run --filesystem="$PWD" --command=scan-to-text local.scantotext.ScanToText convert "$PWD/book.pdf" --auto -o "$PWD/book.odt"
 
-## Build it yourself
+## Building from source
 
-You need Python 3.10 or later with venv, and Tesseract 5. The window also needs GTK 4 and libadwaita. On Debian, Ubuntu or Mint:
+On Debian, Ubuntu or Mint:
 
     sudo apt install python3-venv python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 tesseract-ocr
     ./install.sh
 
-Without administrator rights you can install just the command line with `./install.sh --cli-only --fetch-tesseract`. `./install.sh --fetch-model` downloads the model too, `--help` lists the other options, and `--uninstall` removes everything.
+It needs Python 3.10 and Tesseract 5, or newer. If you can't use sudo, `./install.sh --cli-only --fetch-tesseract` installs the command line version without it. `./install.sh --help` has the rest, including `--fetch-model` and `--uninstall`.
 
-For the Flatpak:
+Flatpak:
 
     flatpak install --user flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
     ./flatpak/build.sh
 
-The first lines of `android/build.sh` explain the Android build. `mac/pack.sh` makes the Mac zip.
+For Android, read the top of `android/build.sh`. The Mac zip comes from `mac/pack.sh`.
 
-To run the tests:
+Tests:
 
     python3 -m unittest discover -s tests
 
-Set `SCANTOTEXT_COMMAND` to test an installed copy instead.
+Set `SCANTOTEXT_COMMAND` if you want to test an installed copy.
 
 ## Licence
 
-MIT. `licenses/README.txt` lists the parts written by other people.
+MIT. Other people's code and word lists are in `licenses/README.txt`.

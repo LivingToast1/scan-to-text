@@ -10,15 +10,15 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Make the package and install from it, as a user would
+      - name: Pack and install
         run: |
           bash mac/pack.sh "$RUNNER_TEMP/out"
           cd "$RUNNER_TEMP/out" && unzip -q ScanToText-1.2.0-mac.zip
           bash "ScanToText-1.2.0-mac/Install Scan to Text.command" </dev/null
           ~/.local/bin/scan-to-text --version
-      - name: Program tests with the installed program
+      - name: Run the tests
         run: SCANTOTEXT_COMMAND="$HOME/.local/bin/scan-to-text" ~/Library/scan-to-text/env/bin/python -m unittest discover -s tests -v
-      - name: Open the application
+      - name: Open the app
         run: |
           mkdir -p shots; A="$HOME/Applications/Scan to Text.app"; plutil -lint "$A/Contents/Info.plist"
           open "$A"; sleep 25; screencapture -x shots/open.png || true
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "shots-${{ matrix.os }}", path: shots}
-      - name: Remove
+      - name: Uninstall
         run: |
           bash mac/install-mac.sh --uninstall
           test ! -e "$HOME/Applications/Scan to Text.app" && test ! -e ~/Library/scan-to-text

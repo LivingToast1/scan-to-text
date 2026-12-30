@@ -20,7 +20,7 @@ for A in ${ABIS//,/ }; do
   mkdir -p app/jni/$A
   if [ ! -s app/jni/$A/libtesseractcli.so ]; then
     P=$W/out-$A; C="-G Ninja -DCMAKE_MAKE_PROGRAM=$K/ninja -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=$A -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_FIND_ROOT_PATH=$P"
-    export CFLAGS="-ffile-prefix-map=$W=." CXXFLAGS="-ffile-prefix-map=$W=."  # keeps the folder names of this computer out of the program
+    C="$C -DCMAKE_C_FLAGS=-ffile-prefix-map=$W=. -DCMAKE_CXX_FLAGS=-ffile-prefix-map=$W=."  # keeps the folder names of this computer out of the program
     "$K/cmake" -S "$W/leptonica-1.87.0" -B "$W/lept-$A" $C -DBUILD_PROG=OFF -DENABLE_ZLIB=OFF -DENABLE_PNG=OFF -DENABLE_GIF=OFF -DENABLE_JPEG=OFF -DENABLE_TIFF=OFF -DENABLE_WEBP=OFF -DENABLE_OPENJPEG=OFF; "$K/ninja" -C "$W/lept-$A" install
     "$K/cmake" -S "$W/tesseract-5.5.6" -B "$W/tess-$A" $C -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TRAINING_TOOLS=OFF -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DDISABLE_TIFF=ON -DLEPT_TIFF_RESULT=1 -DLEPT_TIFF_RESULT__TRYRUN_OUTPUT= -DOPENMP_BUILD=OFF -DLeptonica_DIR="$P/lib/cmake/leptonica"; "$K/ninja" -C "$W/tess-$A" tesseract
     "$STRIP" -o app/jni/$A/libtesseractcli.so "$(find "$W/tess-$A" -name tesseract -type f -perm -u+x | head -1)"
