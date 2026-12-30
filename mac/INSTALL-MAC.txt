@@ -1,0 +1,28 @@
+SCAN TO TEXT 1.2.0 - INSTALLATION ON A MAC
+
+For macOS 12 or later, with an Apple or Intel processor. An internet
+connection is needed for the installation (about 350 MB), not afterwards.
+This installer was written on Linux. Nobody has run it on a Mac yet.
+
+1. Unpack the zip file and open the Terminal application.
+2. Type  bash  and a space, drag the file mac/install-mac.sh from this folder
+   into the Terminal window, and press Return.
+3. When it says "Done", open "Scan to Text" in the Applications folder
+   inside your home folder.
+
+"Install Scan to Text.command" does the same by double-click, but macOS
+blocks it at first because it is not signed by a registered developer. It can
+then be allowed in System Settings, Privacy & Security.
+
+To remove the program, use the same command with --uninstall at the end:
+    bash mac/install-mac.sh --uninstall
+
+Photographs of pages are recognised and prepared before reading. Open the
+picture files like any scan; this version does not take photos itself.
+
+The optional check with a local model works after the model files are
+downloaded; the program shows how. On Intel Macs the program that runs the
+model (llama-server) must be installed separately first.
+
+Read converted text against the scan before quoting it.
+Licence: MIT (LICENSE); parts by others are listed in licenses/README.txt.

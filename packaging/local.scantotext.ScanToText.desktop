@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Scan to Text
+Comment=Turn scanned books and articles into text
+Exec=scan-to-text-gui %F
+Icon=local.scantotext.ScanToText
+Categories=Office;OCR;
+Keywords=OCR;scan;PDF;text;ODT;Tesseract;
+MimeType=application/pdf;image/tiff;image/png;image/jpeg;
+StartupNotify=true
+Terminal=false

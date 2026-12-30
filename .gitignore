@@ -1,0 +1,16 @@
+/dist/
+/build/
+/flatpak/build/
+/android/build/
+/android/.gradle/
+/android/app/build/
+/android/app/jni/
+/android/app/tess/
+/android/app/py/
+/android/local.properties
+__pycache__/
+*.egg-info/
+*.jks
+*.keystore
+keypass
+*.gguf

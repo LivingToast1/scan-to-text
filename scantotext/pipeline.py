@@ -1,0 +1,226 @@
+"""Conversion: every page is read in a separate process, then the whole text is cleaned and compared."""
+import glob,hashlib,json,multiprocessing as mp,os,re,time
+from concurrent.futures import wait,FIRST_COMPLETED
+from dataclasses import dataclass,field
+import numpy as np
+from PIL import Image
+from .source import Source,ScanError
+from .tools import BY
+S=None;O=None
+class Cancelled(Exception): pass
+@dataclass
+class Options:
+    tools:tuple=()
+    langs:tuple=('eng',)
+    pages:tuple=()
+    compare:tuple=()          # texts, not paths
+    workers:int=0
+    model:str=''              # folder of a local reading model
+    lines:int=60              # lines the model reads as a sample; 0 = all
+    maxtemp:int=82            # pause above this processor temperature in degrees C; 0 = never
+@dataclass
+class Result:
+    title:str
+    numbers:list              # scan page numbers
+    pages:list                # page readings
+    notes:dict=field(default_factory=dict)
+    errors:dict=field(default_factory=dict)
+def check(o):
+    bad=[t for t in o.tools if t not in BY]
+    if bad: raise ScanError('Unknown tool: '+', '.join(bad))
+    if not o.langs: raise ScanError('Choose at least one language.')
+    have=languages(); miss=[l for l in o.langs if l not in have]
+    if miss: raise ScanError('Language data not installed: '+', '.join(miss))
+    if 'compare' in o.tools and not any(t.strip() for t in o.compare): raise ScanError('"Compare with another text" needs a text file.')
+    if 'confirm' in o.tools:
+        from .model import find,engine
+        find(o.model)
+        if not engine(): raise ScanError('The program that runs local models (llama-server from llama.cpp) is not installed.')
+def languages():
+    import subprocess
+    from .engine.ocrlib import TESS
+    try: r=subprocess.run([TESS,'--list-langs'],capture_output=True,text=True)
+    except OSError as e: raise ScanError('Tesseract, the reading engine, was not found.') from e
+    return set((r.stdout+r.stderr).split('\n')[1:])
+def _sensor():
+    for h in sorted(glob.glob('/sys/class/hwmon/hwmon*')):
+        try:
+            if open(h+'/name').read().strip() in('k10temp','coretemp','zenpower','cpu_thermal') and os.path.exists(h+'/temp1_input'): return h+'/temp1_input'
+        except OSError: pass
+def cool(limit):
+    f=_sensor() if limit else None
+    for _ in range(200):
+        try:
+            if not f or int(open(f).read())<limit*1000: return
+        except (OSError,ValueError): return
+        time.sleep(3)
+def _init(paths,password,o):
+    global S,O
+    try: os.nice(5)
+    except OSError: pass
+    S=Source(paths,password); O=o
+def size(m,k): return np.array(Image.fromarray(m).resize((max(1,m.shape[1]//k),max(1,m.shape[0]//k)),Image.BOX))
+def read(g,T,lang):
+    """g: page at 400 dpi -> (reading with boxes at 400 dpi, notes)"""
+    from .engine.ocrlib import page
+    from .engine.twocol import angle,cols,back,score,flow,worse
+    from .engine.cover import missed,unc
+    from .engine.margins import clean
+    from .engine import ruled,vocab
+    note={}; h,w=g.shape
+    if g.std()<4: return [],note
+    t=angle(g) if 'straighten' in T else 0; t=t if abs(t)>=.2 else 0
+    r=Image.fromarray(g).rotate(t,resample=Image.BICUBIC,expand=True,fillcolor=int(np.median(g[::5,::5]))) if t else Image.fromarray(g)
+    if t: note['turned']=t
+    C={}
+    def at(z):
+        if z not in C: C[z]=np.array(r if z==400 else r.resize((r.width*3//4,r.height*3//4),Image.LANCZOS))
+        return C[z]
+    def done(pg,z):
+        pg=[(a,[[list(k),[list(q) for q in l]] for k,l in L]) for a,L in pg or []]; return back(pg,t,w*z/400,h*z/400,at(z).shape[1],at(z).shape[0],400/z)
+    pg_=lambda z,notes,foot: page(at(z),lang,z,notes=notes,cols=foot,mark='watermark' in T)
+    z=400 if 'fine' in T else 300; pg=None
+    if 'index' in T:
+        f=ruled.find(at(400))
+        if f: pg=done(ruled.read(at(400),lang,*f),400); note['layout']=f'{f[0]} ruled columns'
+    if pg is None and 'columns' in T:
+        q=cols(at(z),lang,z,strict=True)
+        if q: pg=done(q,z); note['layout']='2 columns'
+    if pg is None: pg=done(pg_(z,'notes' in T,'footnotes' in T),z)
+    if 'repair' in T:
+        s4,s8=size(g,4),size(g,8); m0=missed(s4,pg,400); u,n=unc(s8,pg,400)
+        if n>300 and (m0>=2 or u>=120 and u>.03*n):
+            voc=vocab.common(); S0=score(pg); R=[(S0,'kept',pg)]
+            for zz in (400,300):
+                for nm,fn in (('page',lambda:pg_(zz,'notes' in T,True)),('columns',lambda:cols(at(zz),lang,zz))):
+                    if (nm,zz)==(('columns' if note.get('layout')=='2 columns' else 'page'),z): continue
+                    try: q=done(fn(),zz)
+                    except Exception: continue
+                    R.append((score(q),f'{nm} {zz}',q))
+            R=[x for x in R if x[1]=='kept' or not 0<=flow(pg,x[2])<.35 and not worse(pg,x[2],voc)]; R.sort(key=lambda x:-x[0]); best=R[0]
+            for x in R:
+                if x[1].startswith('page') and x[0]>.97*R[0][0]: best=x; break
+            if best[0]<1.03*S0: best=next(x for x in R if x[1]=='kept')
+            if best[1]!='kept': pg=best[2]; note['repaired']=best[1]
+            left=missed(s4,pg,400)
+            if left>=2: note['unread_lines']=left
+    clean(pg)
+    if 'watermark' in T:
+        from .engine.ocrlib import MARK
+        for a,L in pg: L[:]=[x for x in L if not(x[1][0][3]>.9*h and MARK.search(' '.join(q[0] for q in x[1])))]
+    return [b for b in pg if b[1]],note
+def one(p):
+    try:
+        cool(O.maxtemp); g=S.render(p,400); pg,note=read(g,O.tools,'+'.join(O.langs))
+        if 'letters' in O.tools and pg:
+            from .engine import letterfix
+            f=letterfix.fix(pg,g,1.0,'oldspelling' in O.tools)
+            if f: note['letters']=f
+        return p,json.loads(json.dumps(pg,default=float,ensure_ascii=False)),note,None
+    except Exception as e: return p,[],{},f'{type(e).__name__}: {e}'
+def again(a):
+    p,pg,langs,guard,temp=a
+    try:
+        from .engine import recheck
+        cool(temp); return p,recheck.page(pg,S.render(p,400),langs,guard),None
+    except Exception as e: return p,[],f'{type(e).__name__}: {e}'
+def recheck(src,r,o,progress=lambda d,n,t:None,cancel=None):
+    """double-check a finished result: safe corrections are made, open questions go to r.notes['review']"""
+    from .model import order
+    items=[(p,pg,tuple(o.langs),'oldspelling' in o.tools,o.maxtemp) for p,pg in zip(r.numbers,r.pages) if pg]; at={p:pg for p,pg in zip(r.numbers,r.pages)}; fixed=[]; V=[]; bad=[]; done=0
+    progress(0,len(items),'Double-checking')
+    if items:
+        pool=Pool(src,o,min(workers(o.workers),len(items)))
+        try:
+            for p,F,e in pool.run(again,items,cancel):
+                done+=1; progress(done,len(items),'Pages double-checked')
+                if e: bad.append(p)
+                for bi,li,wi,new,sug in F:
+                    w=at[p][bi][1][li][1][wi]
+                    if new: fixed.append([p,w[0],new]); w[0]=new
+                    else: V.append(dict(page=p,word=w,old=w[0],suggest=sug,why='readings' if sug else 'unclear'))
+        except BaseException: pool.stop(); raise
+    r.notes['review']=order(r,V); r.notes['recheck']=dict(fixed=sorted(fixed),failed=sorted(bad)); r.notes.pop('model',None); return r.notes['recheck']
+def workers(n=0): return n or max(1,min((os.cpu_count() or 2)-1,12))
+class Pool:
+    """worker processes; stop() ends them at once. Android has no such processes: there threads start the reading engine."""
+    def __init__(s,src,o,n):
+        if os.environ.get('SCANTOTEXT_THREADS'):
+            global S,O
+            from concurrent.futures import ThreadPoolExecutor
+            S=src; O=o; s.x=ThreadPoolExecutor(n); return
+        from concurrent.futures import ProcessPoolExecutor
+        s.x=ProcessPoolExecutor(n,mp_context=mp.get_context('spawn'),initializer=_init,initargs=(src.paths,src.password,o))
+    def run(s,fn,items,cancel=None):
+        F={s.x.submit(fn,i) for i in items}
+        while F:
+            d,F=wait(F,timeout=.3,return_when=FIRST_COMPLETED)
+            for f in d: yield f.result()
+            if cancel and cancel.is_set(): s.stop(); raise Cancelled()
+        s.x.shutdown()
+    def stop(s):
+        P=list((getattr(s.x,'_processes',None) or {}).values()); s.x.shutdown(wait=False,cancel_futures=True)
+        for p in P: p.terminate()
+def key(src,o):
+    h=hashlib.sha256(); h.update(json.dumps([[os.path.basename(p),os.path.getsize(p)] for p in src.paths]+[sorted(t for t in o.tools if t not in('doublecheck','confirm')),list(o.langs)]).encode()); return h.hexdigest()[:16]
+def convert(src,o,progress=lambda done,total,text:None,cancel=None,work=None):
+    """work: folder that keeps finished pages, so that a stopped conversion can go on later"""
+    check(o); P=list(o.pages) or list(range(1,src.n+1)); G={}; f=None
+    if work:
+        os.makedirs(work,exist_ok=True); f=os.path.join(work,key(src,o)+'.jsonl')
+        if os.path.exists(f):
+            for l in open(f,encoding='utf8'):
+                try: r=json.loads(l)
+                except ValueError: continue
+                if r[0] in P and not r[3]: G[r[0]]=r[1:]
+    todo=[p for p in P if p not in G]; progress(len(G),len(P),'Starting')
+    if todo:
+        log=open(f,'a',encoding='utf8') if f else None; pool=Pool(src,o,min(workers(o.workers),len(todo)))
+        try:
+            for r in pool.run(one,todo,cancel):
+                G[r[0]]=r[1:]; progress(len(G),len(P),f'Page {r[0]} read')
+                if log: log.write(json.dumps(r,ensure_ascii=False)+'\n'); log.flush()
+        except BaseException: pool.stop(); raise
+        finally:
+            if log: log.close()
+    if cancel and cancel.is_set(): raise Cancelled()
+    pages=[[(a,[(tuple(k),l) for k,l in L]) for a,L in G[p][0]] for p in P]; notes={p:G[p][1] for p in P if G[p][1]}; err={p:G[p][2] for p in P if G[p][2]}
+    stats={}
+    if 'clean' in o.tools or 'compare' in o.tools:
+        progress(len(P),len(P),'Comparing texts' if 'compare' in o.tools else 'Cleaning up')
+        stats=finish(pages,o.compare if 'compare' in o.tools else ())
+    n=dict(pages=notes,stats=stats,words=sum(len(l) for pg in pages for _,L in pg for _,l in L),letters=sum(len(v.get('letters',())) for v in notes.values()),repaired=[p for p,v in notes.items() if 'repaired' in v],check=[p for p,v in notes.items() if v.get('unread_lines')])
+    r=Result(src.name.replace('_',' '),P,pages,n,err)
+    if 'doublecheck' in o.tools: recheck(src,r,o,progress,cancel)
+    if 'confirm' in o.tools:
+        from .model import confirm
+        confirm(src,r,o.langs,o.model,o.lines,'oldspelling' in o.tools,progress,cancel,o.maxtemp)
+    return r
+def place(T,W):
+    """the part of the longer text T that these pages W come from, padded so that W fills its middle two thirds"""
+    low=[w.lower() for w in T]; at={}
+    for k in range(len(low)-4): at.setdefault(tuple(low[k:k+5]),[]).append(k)
+    M=[(k,at[g][0]) for k in range(len(W)-4) if len(at.get(g:=tuple(W[k:k+5]),()))==1]
+    if len(M)<20: return None
+    q=max(5,len(M)//10); med=lambda V:sorted(V)[len(V)//2]
+    i1,j1,i2,j2=med([m[0] for m in M[:q]]),med([m[1] for m in M[:q]]),med([m[0] for m in M[-q:]]),med([m[1] for m in M[-q:]]); r=(j2-j1)/(i2-i1) if i2>i1 else 1
+    if not .6<r<1.7: return None
+    a,b=round(j1-i1*r),round(j2+(len(W)-i2)*r); m=(b-a)//4; lo,hi=a-m,b+m
+    return ' '.join(['0']*max(0,-lo)+T[max(0,lo):hi]+['0']*max(0,hi-len(T)))
+def finish(pages,texts=()):
+    from .engine import correct
+    for p in pages:          # æ read as "se", "z" or a colon in common Latin words
+        for _,L in p:
+            for _,l in L:
+                for q in l:
+                    m=re.match(r"^(\W*)([^\W\d_]{4,}i)(?:z|ze|se)(\W*)$",q[0]); e=re.match(r"^(\W*)([Ee]cclesi)([:;,.]*)$",q[0])
+                    if e: q[0]=e[1]+e[2]+'æ'+e[3].strip(':;')
+                    elif m and m[2].lower() in correct._IAE: q[0]=m[1]+m[2]+'æ'+m[3]
+    W=[]; unused=0
+    if texts:
+        own=[w.lower() for w in correct.wtok('\n'.join(' '.join(w[0] for w in l) for pg in pages for _,L in pg for _,l in L))]
+        for t in texts:
+            x=place(correct.wtok(t),own)
+            if x: W.append(x)
+            else: unused+=1
+    correct.TOL=.12; st,log,_=correct.correct(pages,W,(1/6,5/6)); return dict(st,texts_used=len(W),texts_unused=unused)

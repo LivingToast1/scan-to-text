@@ -1,0 +1,156 @@
+"""The program's work as seen by the Android window: every call takes and gives JSON; long work runs in one thread."""
+import base64,io,json,os,pickle,shutil,threading,time,traceback
+from . import __version__
+from .tools import TOOLS,LANGS,DEFAULT,HELP,GROUPS
+from .source import Source,ScanError,parse_pages
+class App:
+    def __init__(s): s.src=None; s.r=None; s.opt=None; s.cancel=threading.Event(); s.st=dict(busy=False,done=0,total=0,text='',error='',event='',n=0); s.texts=[]; s.cache=(0,None); s.name=''; s.plock=threading.Lock(); s.tlock=threading.Lock(); s.looked=False
+    # ---- called from the window
+    def info(s,a):
+        from .model import ABOUT,FILES,PAGE
+        s.restore()
+        return dict(setup=dict(about=ABOUT,files=FILES,page=PAGE),version=__version__,tools=[t._asdict() for t in TOOLS],groups=GROUPS,langs=LANGS,default=DEFAULT,help=HELP,model=s.modelname(),scan=s.scan())
+    def scan(s): return dict(name=s.name,pages=s.src.n) if s.src else None
+    def status(s,a): return dict(s.st,result=s.r is not None,review=len(s.r.notes.get('review',[])) if s.r else 0)
+    def open(s,a):
+        if s.st['busy']: raise ScanError('Wait until the current work is finished.')
+        n=Source(a['paths']); s.src and s.src.close(); s.src=n; s.r=None; s.cache=(0,None); s.name=a.get('name') or n.name; n.name=s.name; s.keep(); return s.scan()
+    # ---- a finished text is kept in the app's own space until another scan is opened, so that it survives the app being closed
+    def kept(s): return os.path.join(os.path.dirname(os.environ['SCANTOTEXT_PHOTOS'].rstrip('/')),'finished-text')
+    def keep(s):
+        f=s.kept()
+        try:
+            if s.r is None:
+                if os.path.exists(f): os.remove(f)
+                return
+            with open(f+'~','wb') as o: pickle.dump((__version__,s.name,list(s.src.paths),s.r,s.opt),o)
+            os.replace(f+'~',f)
+        except Exception: traceback.print_exc()          # the text itself is still open; only the copy failed
+    def restore(s):
+        if s.looked: return
+        s.looked=True
+        if s.src or not os.path.exists(s.kept()): return
+        try:
+            with open(s.kept(),'rb') as i: v,name,paths,r,opt=pickle.load(i)
+            if v!=__version__ or not all(map(os.path.exists,paths)): return
+            s.src=Source(paths,ordered=True); s.src.name=s.name=name; s.r=r; s.opt=opt
+        except Exception: traceback.print_exc(); s.src=s.r=None
+    # ---- photographs of pages: files in one folder, their order in a list; the list survives a restart
+    def _order(s,new=None):
+        d=os.environ['SCANTOTEXT_PHOTOS']; f=d+'/order.json'
+        if new is not None: json.dump(new,open(f+'~','w')); os.replace(f+'~',f); return new
+        try: return [n for n in json.load(open(f)) if os.path.exists(d+'/'+n)]
+        except (OSError,ValueError): return []
+    def photos(s,a): return s._order()
+    def photoadd(s,a):
+        """files: [[file, name it had]]; pictures added together are put in the order of their names"""
+        from .source import natural
+        with s.plock: L=s._order(); return s._order(L+[f for f,n in sorted(a['files'],key=lambda x:natural(x[1])) if f not in L])
+    def photoorder(s,a):
+        """new order; the files of removed photographs are deleted, unless the open scan still uses them"""
+        d=os.environ['SCANTOTEXT_PHOTOS']; gone=set(a.get('gone',()))
+        with s.plock:
+            L=s._order(); K=[n for n in a['names'] if n in L and n not in gone]; N=s._order(K+[n for n in L if n not in K and n not in gone]); used={os.path.basename(p) for p in s.src.paths} if s.src else set()
+            for n in gone&set(L):
+                for x in(n,n+'.small'):
+                    if n not in used and os.path.exists(d+'/'+x): os.remove(d+'/'+x)
+        return N
+    def photo(s,a):
+        """the page as it will be read, small, and what may be wrong with it"""
+        d=os.environ['SCANTOTEXT_PHOTOS']; n=os.path.basename(a['name']); t=d+'/'+n+'.small'
+        if not os.path.exists(t):
+            with s.tlock:
+                q=Source(d+'/'+n); im=q.render(1,60,gray=False); k=q.kept.get(1,(0,0,{}))[2]; q.close(); im.thumbnail((360,480)); b=io.BytesIO(); im.save(b,'JPEG',quality=78); w='This photo may be blurred.' if k.get('sharp',99)<50 else '' if k.get('lines',True) else 'No lines of text were found.'
+                json.dump(dict(image='data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode(),warn=w),open(t+'~','w')); os.replace(t+'~',t)
+        return json.load(open(t))
+    def photouse(s,a):
+        if s.st['busy']: raise ScanError('Wait until the current work is finished.')
+        d=os.environ['SCANTOTEXT_PHOTOS']; L=s._order()
+        if not L: raise ScanError('There are no photographs yet.')
+        n=Source([d+'/'+x for x in L],ordered=True); s.src and s.src.close(); s.src=n; s.r=None; s.cache=(0,None); s.name=n.name=time.strftime('Photographs %Y-%m-%d'); keep=set(L)|{x+'.small' for x in L}|{'order.json'}
+        for x in os.listdir(d):
+            if x not in keep: os.remove(d+'/'+x)
+        s.keep(); return s.scan()
+    def text(s,a): s.texts=[open(a['path'],encoding='utf8',errors='replace').read()]; return True
+    def modeldir(s): return os.environ['SCANTOTEXT_MODEL']
+    def modelname(s):
+        from .model import find
+        try: return os.path.basename(find(s.modeldir())[0])
+        except ScanError: return ''
+    def model(s,a):
+        """new model files were copied to a waiting folder: use them if they are complete"""
+        from .model import find
+        t=a['path']
+        try: find(t)
+        except ScanError: shutil.rmtree(t,ignore_errors=True); raise
+        shutil.rmtree(s.modeldir(),ignore_errors=True); os.replace(t,s.modeldir()); return s.modelname()
+    def stop(s,a): s.cancel.set(); return True
+    def picture(s,a):
+        p=a['page']; im=s.src.render(p,a.get('dpi',110),gray=False); b=io.BytesIO(); im.save(b,'JPEG',quality=82); return 'data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode()
+    def page(s,a):
+        from .export import page_text
+        P=s.r.numbers if s.r else list(range(1,s.src.n+1)); p=a['page'] if a['page'] in P else P[0]; i=P.index(p); t=None
+        if s.r: t=page_text(s.r.pages[i],'hyphens' in s.opt.tools) or ('This page could not be read: '+s.r.errors[p] if p in s.r.errors else '[No text recognised on this page of the scan]')
+        return dict(page=p,prev=P[i-1] if i else 0,next=P[i+1] if i+1<len(P) else 0,of=s.src.n,text=t)
+    def _go(s,text,f):
+        if s.st['busy']: raise ScanError('Wait until the current work is finished.')
+        s.cancel=c=threading.Event(); s.st.update(busy=True,done=0,total=0,text=text,error='',event='')
+        def run():
+            ev=er=''
+            try: ev=f()
+            except ScanError as e: er=str(e)
+            except BaseException as e:
+                if type(e).__name__=='Cancelled': ev=dict(kind='stopped')
+                else: traceback.print_exc(); er=f'{type(e).__name__}: {e}'
+            s.st.update(busy=False,event=ev,error=er,n=s.st['n']+1)
+        threading.Thread(target=run,daemon=True).start(); return True
+    def tick(s,d,n,t): s.st.update(done=d,total=n,text=t)
+    def choose(s,a):
+        P=parse_pages(a.get('pages',''),s.src.n)
+        def f():
+            from .auto import choose
+            r=choose(s.src,P,s.tick,s.cancel,bool(s.texts),model=bool(s.modelname())); return dict(kind='choice',tools=r['tools'],langs=r['langs'],reasons={k:v[1] for k,v in r['reasons'].items()},notes=r['notes'])
+        return s._go('Looking at sample pages',f)
+    def options(s,a):
+        from .pipeline import Options
+        return Options(tuple(a['tools']),tuple(a['langs']),tuple(parse_pages(a.get('pages',''),s.src.n)),tuple(s.texts),model=s.modeldir(),lines=a.get('lines',60),maxtemp=0)
+    def convert(s,a):
+        from .pipeline import convert,check
+        o=s.options(a); check(o)
+        def f(): r=convert(s.src,o,s.tick,s.cancel); s.r=r; s.opt=o; s.keep(); return dict(kind='converted',**s.summary())
+        return s._go('Starting',f)
+    def summary(s):
+        from .model import sentence
+        n=s.r.notes; return dict(pages=len(s.r.pages),words=n['words'],letters=n['letters'],fixed=len(n.get('recheck',{}).get('fixed',())),review=len(n.get('review',[])),check=n['check'],failed=sorted(s.r.errors),model=sentence(n['model']) if n.get('model') else '')
+    def double(s,a):
+        from .pipeline import recheck
+        def f(): recheck(s.src,s.r,s.opt,s.tick,s.cancel); s.keep(); return dict(kind='double',**s.summary())
+        return s._go('Double-checking',f)
+    def confirm(s,a):
+        from .model import confirm,find
+        find(s.modeldir())
+        def f(): confirm(s.src,s.r,s.opt.langs,s.modeldir(),a.get('lines',60),'oldspelling' in s.opt.tools,s.tick,s.cancel,0); s.keep(); return dict(kind='confirmed',**s.summary())
+        return s._go('Loading the model',f)
+    def review(s,a):
+        V=s.r.notes.get('review',[]); i=a['i']
+        if i>=len(V): return dict(end=True,left=len(V))
+        import numpy as np
+        from PIL import Image,ImageDraw
+        from .model import entry
+        x=V[i]; w=x['word']
+        if s.cache[0]!=x['page']: s.cache=(x['page'],s.src.render(x['page'],400))
+        g=s.cache[1]; x0,y0,x1,y1=[int(k) for k in w[2:6]]; h=max(30,y1-y0); X,Y=max(0,x0-5*h),max(0,y0-2*h); im=Image.fromarray(g[Y:y1+2*h,X:x1+5*h]).convert('RGB'); ImageDraw.Draw(im).rectangle((x0-X-8,y0-Y-8,x1-X+8,y1-Y+8),outline=(28,113,216),width=4); b=io.BytesIO(); im.save(b,'JPEG',quality=85)
+        return dict(end=False,left=len(V),page=x['page'],now=w[0],suggest=entry(x)[0],why=entry(x)[1],image='data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode())
+    def settle(s,a):
+        x=s.r.notes['review'].pop(a['i']); t=' '.join((a.get('text') or '').split())
+        if t: x['word'][0]=t
+        s.keep(); return len(s.r.notes['review'])
+    def export(s,a):
+        from .export import export
+        export(s.r,a['path'],'hyphens' in s.opt.tools,s.src.paths); return True
+A=App()
+def call(name,arg='{}'):
+    if name.startswith('_') or name in('tick','summary','options','scan','modeldir','kept','keep','restore'): return json.dumps(dict(error='Unknown call'))
+    try: return json.dumps(dict(ok=getattr(A,name)(json.loads(arg or '{}'))),ensure_ascii=False)
+    except ScanError as e: return json.dumps(dict(error=str(e)))
+    except Exception as e: traceback.print_exc(); return json.dumps(dict(error=f'{type(e).__name__}: {e}'))

@@ -1,0 +1,99 @@
+"""Automatic choice of tools from a few sample pages."""
+import collections,os,re,statistics as st
+from .pipeline import Pool,Options,workers,size,languages
+from . import pipeline
+FW={'eng':'the and of that which with for this not have was from are','lat':'et in non est ad cum quod qui ut sed esse autem enim quam sunt','deu':'der die und das nicht ist von den mit sich auch dem','fra':'le la les et des est que qui dans une pour pas du','ita':'il di che la non per una della con sono del gli','spa':'el la de que los las y en por una con del para'}
+FW={l:set(w.split()) for l,w in FW.items()}
+ALL='eng+lat+deu+fra+ita+spa+grc'
+def sample(p):
+    from .engine.ocrlib import page,tess,MARK
+    from .engine.twocol import angle,cols
+    from .engine.cover import missed,unc
+    from .engine.letterfix import OLD
+    from .engine import ruled
+    from PIL import Image
+    import numpy as np
+    S=pipeline.S; pipeline.cool(82); g=S.render(p,400); r=dict(page=p,native=S.native(p),stored=S.words(p))
+    if g.std()<4: return dict(r,words=0)
+    t=angle(g); m=np.array(Image.fromarray(g).rotate(t,resample=Image.BICUBIC,expand=True,fillcolor=int(np.median(g[::5,::5])))) if abs(t)>=.2 else g
+    a=np.array(Image.fromarray(m).resize((m.shape[1]*3//4,m.shape[0]*3//4),Image.LANCZOS)); pg=page(a,O_langs(),300,mark=False); W=[w for _,L in pg for _,l in L for w in l]; P=[w[0].strip('.,;:()[]"\'').lower() for w in W]
+    lines=lambda tag:sum(1 for a_,L in pg if a_==tag for _,l in L if np.mean([w[1] for w in l])>55 and re.search(r'\w{2}',' '.join(w[0] for w in l)))
+    H=[(w[5]-w[3])/300*72 for w in W if len(w[0])>3 and w[1]>60]; f=ruled.find(m)
+    r.update(words=sum(len(x)>1 for x in P),angle=t,conf=float(np.mean([w[1] for w in W])) if W else 0,margin=lines('margin'),foot=lines('col'),height=st.median(H) if H else 0,small=float(np.percentile(H,20)) if H else 0,
+      ruled=f[0] if f else 0,mark=any(MARK.search(' '.join(w[0] for w in l)) and l[0][3]>.9*a.shape[0] for _,L in pg for _,l in L),
+      old=sum(bool(OLD.match(x)) for x in P),lang={l:sum(x in s for x in P) for l,s in FW.items()},greek=sum(bool(re.search('[Ͱ-Ͽἀ-῿]{3}',x)) for x in P),poly=sum(bool(re.search('[ἀ-῿]',x)) for x in P),
+      hyph=sum(1 for _,L in pg for _,l in L if re.search(r'[a-zà-ÿ]-$',l[-1][0])),two=bool(two(m)),missed=missed(size(g,4),scale(pg,t,g,a),400))
+    if W and r['conf']<65 and 'frk' in LANGS:       # perhaps Fraktur
+        F=[w for _,l in tess(a,'frk',3,300) for w in l]; r['frk']=float(np.mean([w[1] for w in F])) if F else 0
+    if W and r['conf']<60 and 'heb' in LANGS:
+        F=[w for _,l in tess(a,'heb',3,300) for w in l]; r['heb']=float(np.mean([w[1] for w in F])) if F else 0; r['hebn']=sum(bool(re.search('[א-ת]{2}',w[0])) for w in F)/max(1,len(F))
+    return r
+def scale(pg,t,g,a):
+    from .engine.twocol import back
+    q=[(x,[[k,[list(w) for w in l]] for k,l in L]) for x,L in pg]; return back(q,t if abs(t)>=.2 else 0,g.shape[1]*.75,g.shape[0]*.75,a.shape[1],a.shape[0],4/3)
+def two(m):
+    """does the page divide into two columns for most of its height?"""
+    import numpy as np
+    from .engine.ocrlib import ink
+    from .engine.twocol import rule,split
+    from PIL import Image
+    I=ink(m); H,W=I.shape; I[:16]=0; I[-16:]=0; z=I.sum(0); xs=np.where(z>H*.012)[0]; rs=np.where(I.sum(1)>8)[0]
+    if len(xs)<100 or len(rs)<400: return False
+    X0,X1=int(xs[0]),int(xs[-1])+1; J=I[int(rs[0]):int(rs[-1])+1]
+    if rule(J,X0,X1,4/3)[0]>.5: return True
+    return split(J,X0,X1)>.55
+LANGS=set()
+def O_langs():
+    global LANGS
+    if not LANGS: LANGS=languages()
+    return '+'.join(l for l in ALL.split('+') if l in LANGS)
+def choose(src,pages=None,progress=lambda d,t,x:None,cancel=None,compare=False,n=8,model=False):
+    """-> dict(tools,langs,reasons {tool:(on,why)},notes,samples)"""
+    P=list(pages or range(1,src.n+1)); k=min(n,len(P)); a=.06 if len(P)>30 else 0
+    Q=sorted({P[min(len(P)-1,int(len(P)*(a+(1-2*a)*(i+.5)/k)))] for i in range(k)})
+    pool=Pool(src,Options(),min(workers(),len(Q))); R=[]
+    for r in pool.run(sample,Q,cancel): R.append(r); progress(len(R),len(Q),'Looking at sample pages')
+    R.sort(key=lambda r:r['page']); return decide(R,compare,model)
+def decide(R,compare=False,model=False):
+    T=[r for r in R if r['words']>40]; why={}; notes=[]; n=len(T)
+    if not T: 
+        r=[x for x in R if x['words']]; notes.append('Little or no print was found on the sample pages. Check the languages and the first result carefully.')
+        return dict(tools=['straighten','repair','clean','hyphens'],langs=['eng'],reasons={k:(k in('straighten','clean','hyphens','repair'),'Usual setting; the samples gave no evidence.') for k in TOOL_IDS},notes=notes,samples=R)
+    of=lambda k:f'{k} of {n} sample pages'; c=lambda f:sum(bool(f(r)) for r in T); W=sum(r['words'] for r in T)
+    def put(t,on,yes,no): why[t]=(bool(on),yes if on else no)
+    k=c(lambda r:abs(r['angle'])>=.2); mx=max(abs(r['angle']) for r in T); put('straighten',k,f'{of(k)} slope, by up to {mx:.1f} degrees.','The sample pages are level.')
+    nat=st.median([r['native'] for r in T]); sm=st.median([r['small'] for r in T]); put('fine',(nat>=350 or not nat) or sm<6.5 and nat>=250,f'The scan has {nat} dots per inch.' if nat>=350 else 'The print is small.' if nat else 'The scan resolution is not recorded.',f'The scan has only {nat} dots per inch; more would add nothing.')
+    k=c(lambda r:r['mark']); put('watermark',k,f'A library notice stands on {of(k)}.','No library notice was found.')
+    i=c(lambda r:r['ruled']); put('index',i,f'{of(i)} have three or more columns divided by lines.','No ruled index columns on the sample pages.')
+    two=c(lambda r:r['two'] and not r['ruled']); put('columns',two>=max(1,.25*n),f'{of(two)} are in two columns.','The text runs in one column.' if not two else f'Only {of(two)} may be in columns.')
+    k=c(lambda r:r['margin']>=2 and not r['two']); put('notes',k>=max(1,.2*n) or any(r['margin']>=5 and not r['two'] for r in T),f'Notes stand beside the text on {of(k)}.','No side notes were found.')
+    k=c(lambda r:r['foot']>=2 and not r['two']); put('footnotes',k,f'Footnotes are in columns on {of(k)}.','No footnotes in columns were found.')
+    k=c(lambda r:r['missed']>=2); put('repair',True,f'A first reading passed over print on {of(k)}.' if k else 'Checking costs little; nothing was missed in the samples.','')
+    L=collections.Counter()
+    for r in T: L.update(r['lang'])
+    tot=sum(L.values()) or 1; dens=tot/W; frk=[r for r in T if r.get('frk',0)>r['conf']+12]; heb=[r for r in T if r.get('hebn',0)>.6 and r.get('heb',0)>r['conf']]
+    langs=[]
+    if len(heb)>=.5*n: langs=['heb']
+    elif len(frk)>=.5*n: langs=['frk']
+    else:
+        # a language counts when it leads on a page or holds a real share of all function words
+        lead=collections.Counter(max(r['lang'],key=r['lang'].get) for r in T if sum(r['lang'].values())>=.06*r['words'])
+        langs=[l for l,x in L.most_common() if x>=.15*tot and lead[l] or lead[l]>=max(1,.2*n) and x>=.1*tot]
+        if 'eng' in langs and 'lat' not in langs and L['lat']-T_in(T)>=.02*W: langs.append('lat')
+        g=sum(r['greek'] for r in T); po=sum(r['poly'] for r in T)
+        if g>=max(3,.002*W): langs.append('grc' if po>.1*g or g<.3*W else 'ell')
+        if not langs: langs=['eng']; notes.append('The language could not be recognised. Choose it by hand.')
+    old=sum(r['old'] for r in T); put('oldspelling','eng' in langs and old>=max(3,.003*W),f'{old} words in old spelling on the sample pages.','The spelling is modern.' if 'eng' in langs else 'The text is not in English.')
+    put('letters',set(langs)&{'eng','lat'} and 'frk' not in langs,'The text is in English or Latin.','Only works for English and Latin.')
+    put('clean',True,'Recommended for every scan.',''); k=sum(r['hyph'] for r in T); put('hyphens',True,f'{k} words are divided at line ends on the sample pages.' if k else 'Recommended for every scan.','')
+    put('compare',compare,'You supplied another text.','No other text was supplied.')
+    g=sum(r['greek'] for r in T); put('doublecheck',not set(langs)&{'heb','grc','ell'} or g<.3*W,'Recommended for every scan in Latin letters.','Greek and Hebrew words cannot be checked.')
+    put('confirm',model,'You loaded a local model.','No local model is loaded.')
+    if sum(r['stored']>50 for r in T)>=.6*n: notes.append('This PDF already contains text. If that text is good, no conversion is needed.')
+    q=st.mean(r['conf'] for r in T)
+    if q<70 and not frk and not heb: notes.append('The samples were hard to read. Expect more errors than usual.')
+    if nat and nat<200: notes.append(f'The scan is coarse ({nat} dots per inch). A better scan would give a better text.')
+    order=[t for t in TOOL_IDS if why[t][0]]; return dict(tools=order,langs=langs,reasons=why,notes=notes,samples=R)
+def T_in(T): return sum(r['lang']['eng'] for r in T)*.13      # "in" is also English
+from .tools import TOOLS
+TOOL_IDS=[t.id for t in TOOLS]

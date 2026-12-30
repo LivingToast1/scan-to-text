@@ -1,0 +1,35 @@
+name: Mac
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  install:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the package and install from it, as a user would
+        run: |
+          bash mac/pack.sh "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out" && unzip -q ScanToText-1.2.0-mac.zip
+          bash "ScanToText-1.2.0-mac/Install Scan to Text.command" </dev/null
+          ~/.local/bin/scan-to-text --version
+      - name: Program tests with the installed program
+        run: SCANTOTEXT_COMMAND="$HOME/.local/bin/scan-to-text" ~/Library/scan-to-text/env/bin/python -m unittest discover -s tests -v
+      - name: Open the application
+        run: |
+          mkdir -p shots; A="$HOME/Applications/Scan to Text.app"; plutil -lint "$A/Contents/Info.plist"
+          open "$A"; sleep 25; screencapture -x shots/open.png || true
+          pgrep -fl scan-to-text-gui
+          pkill -f scan-to-text-gui; sleep 2
+          ("$A/Contents/MacOS/scan-to-text-gui" "$PWD/tests/english.pdf" > shots/log.txt 2>&1 &) ; sleep 25; screencapture -x shots/scan.png || true; cat shots/log.txt
+          pgrep -fl scan-to-text-gui; pkill -f scan-to-text-gui || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "shots-${{ matrix.os }}", path: shots}
+      - name: Remove
+        run: |
+          bash mac/install-mac.sh --uninstall
+          test ! -e "$HOME/Applications/Scan to Text.app" && test ! -e ~/Library/scan-to-text

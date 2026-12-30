@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>local.scantotext.ScanToText</id>
+  <name>Scan to Text</name>
+  <summary>Turn scanned books and articles into text</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="local.scantotext"><name>Scan to Text</name></developer>
+  <description>
+    <p>Opens a scanned PDF or images, reads the pages on this computer, and exports the text as PDF or OpenDocument text.</p>
+    <ul>
+      <li>Chooses the right tools from sample pages and says why</li>
+      <li>Follows columns, ruled indexes, side notes and footnotes in columns</li>
+      <li>Finds print that a first reading passed over, and reads it again</li>
+      <li>Corrects misread letters by looking at the scan again</li>
+      <li>Double-checks doubtful words and corrects clear errors</li>
+      <li>Confirms the text with a local model that you choose</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">local.scantotext.ScanToText.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.2.0" date="2026-12-30"><description><p>Adds a page, shown at the first start, for downloading a local model in the browser and pointing the program at it. Photographs of pages are prepared before reading; the Android version can take them.</p></description></release><release version="1.1.0" date="2026-12-30"><description><p>Adds the double-check, the check with a local model, and the review of doubtful words.</p></description></release><release version="1.0.0" date="2026-12-30"><description><p>First release.</p></description></release></releases>
+</component>

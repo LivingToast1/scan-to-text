@@ -1,0 +1,31 @@
+plugins { id "com.android.application"; id "com.chaquo.python" }
+// jniLibs, tessdata and the signing key are prepared by ../build.sh
+android {
+    namespace "local.scantotext"
+    compileSdk 36
+    ndkVersion "28.2.13676358"
+    defaultConfig {
+        applicationId "local.scantotext"
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName "1.2.0"
+        ndk { abiFilters(*(System.getenv("STT_ABIS") ?: "arm64-v8a").split(",")) }
+    }
+    signingConfigs { release {
+        storeFile file(System.getenv("STT_KEYSTORE") ?: "none.jks"); storePassword System.getenv("STT_KEYPASS"); keyAlias "scantotext"; keyPassword System.getenv("STT_KEYPASS")
+    } }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    packagingOptions { jniLibs { useLegacyPackaging true; keepDebugSymbols += "**/*.so" } }   // programs must lie on disk to be started
+    sourceSets { main { jniLibs.srcDirs = ["jni"]; assets.srcDirs += "tess" } }
+    androidResources { noCompress "traineddata" }
+}
+chaquopy {
+    defaultConfig {
+        version "3.13"
+        buildPython(System.getenv("STT_PYTHON") ?: "python3.13")
+        pip { install "numpy"; install "pillow"; install "defusedxml"; install "fpdf2==2.9.0"; install "pypdfium2" }
+        extractPackages "scantotext"
+    }
+    sourceSets { main { srcDir "py" } }
+}
