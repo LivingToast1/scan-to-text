@@ -27,7 +27,7 @@ for m in json.load(open(sys.argv[1]))['modules']:
 P
 while read -r sum name url; do
   file=$cache/$name
-  if ! echo "$sum  $file" | sha256sum -c --status 2>/dev/null; then
+  if ! echo "$sum  $file" | sha256sum -c >/dev/null 2>&1; then
     curl -fsSL -o "$file" "$url"
     echo "$sum  $file" | sha256sum -c --quiet
   fi

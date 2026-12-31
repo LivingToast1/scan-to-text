@@ -18,7 +18,7 @@ jobs:
           bash deb/build.sh && sha256sum dist/*.deb
       - name: Install
         run: |
-          apt-get install -yq ./dist/*.deb 2>&1 | tail -5
+          apt-get install -yq --no-install-recommends ./dist/*.deb
           cd /tmp && scan-to-text --version && command -v ScantoText
           LD_LIBRARY_PATH=/usr/lib/scan-to-text/llama /usr/lib/scan-to-text/llama/llama-server --version
       - name: Run the tests

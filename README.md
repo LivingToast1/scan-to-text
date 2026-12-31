@@ -10,6 +10,14 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 ### Linux
 
+On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
+
+    sudo apt install --no-install-recommends ./scan-to-text_1.3.1_amd64.deb
+
+It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
+
+On other systems, or older ones, use the Flatpak:
+
     flatpak install --user ScanToText-1.3.0-x86_64.flatpak
     flatpak run local.scantotext.ScanToText
 
