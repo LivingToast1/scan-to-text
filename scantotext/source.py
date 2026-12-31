@@ -169,6 +169,13 @@ class Source:
         with s.lock:
             return s._render(p, dpi, gray, colour)
 
+    def render_for_ocr(s, p, dpi):
+        """Snapshot the photo flag before another reader replaces the one-page cache."""
+        with s.lock:
+            image = s.render(p, dpi)
+            photo = s.kept.get(p)
+            return image, bool(photo and photo[2].get('two'))
+
     def _render(s, p, dpi, gray, colour=False):
         if not 1 <= p <= s.n:
             raise ScanError(f'There is no page {p}.')

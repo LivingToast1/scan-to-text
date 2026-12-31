@@ -267,7 +267,10 @@ def one(p):
             layer = extract(S, p, lang)
             if layer:
                 return p, *layer, None
-        s = S.render(p, 400)
+        if isinstance(S, Source):
+            s, two_pages = S.render_for_ocr(p, 400)
+        else:
+            s, two_pages = S.render(p, 400), False
         g = upright(s, O.tools, lang)
         pg, note = read(g, O.tools, lang, s)
         from .engine.faint import inspect
@@ -275,8 +278,7 @@ def one(p):
         inspect(g, pg, note, O.tools, lang)
         if unreliable(pg):
             note['low_confidence'] = True
-            photo = getattr(S, 'kept', {}).get(p)
-            if photo and photo[2].get('two'):
+            if two_pages:
                 note['retake_single_page'] = True
         if g is not s:
             note['dark'] = True

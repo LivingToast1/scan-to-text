@@ -5,12 +5,27 @@ from .vocab import words
 from difflib import SequenceMatcher
 from collections import Counter, defaultdict
 
-from functools import lru_cache
+from threading import Lock
 
 TOL = 0.08
 
 
-@lru_cache(None)
+def _once(build):
+    """Publish a complete vocabulary once, including simultaneous Android readers."""
+    lock = Lock()
+    value = None
+
+    def get():
+        nonlocal value
+        if value is None:
+            with lock:
+                if value is None:
+                    value = build()
+        return value
+    return get
+
+
+@_once
 def english():
     vocabulary = set(words('english'))
     vocabulary.update(
@@ -19,7 +34,7 @@ def english():
     return vocabulary
 
 
-@lru_cache(None)
+@_once
 def foreign():
     vocabulary = set()
     for lang, limit in (('lat', 90000), ('deu', 89000), ('fra', 60000), ('ita', 60000), ('grc', 125000)):
