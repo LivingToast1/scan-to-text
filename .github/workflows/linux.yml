@@ -22,6 +22,10 @@ jobs:
           cd /tmp && scan-to-text --version && command -v ScantoText
           LD_LIBRARY_PATH=/usr/lib/scan-to-text/llama /usr/lib/scan-to-text/llama/llama-server --version
       - name: Run the tests
+        env:
+          # Test discovery imports multilingual exports before test_program sets sys.path.
+          PYTHONPATH: /usr/lib/scan-to-text
+          TESSDATA_PREFIX: /usr/lib/scan-to-text/tessdata
         run: SCANTOTEXT_COMMAND=/usr/bin/scan-to-text python3 -m unittest discover -s tests -v
       - name: Open the window
         if: always()
