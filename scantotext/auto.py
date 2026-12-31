@@ -3,6 +3,9 @@
 import collections, re, statistics as st
 from .pipeline import Pool, Options, workers, size, languages
 from . import pipeline
+from .tools import DEFAULT, LANGS, TOOLS
+
+TOOL_IDS = [t.id for t in TOOLS]
 
 FW = {
     'eng': 'the and of that which with for this not have was from are',
@@ -26,8 +29,10 @@ def sample(p):
     import numpy as np
 
     S = pipeline.S
-    pipeline.cool(82)
-    g = pipeline.upright(S.render(p, 400), ('clean',), 'eng')
+    pipeline.cool(pipeline.O.maxtemp)
+    installed = pipeline.O.langs
+    lang = '+'.join(l for l in ALL.split('+') if l in installed) or installed[0]
+    g = pipeline.upright(S.render(p, 400), ('clean',), lang.split('+')[0])
     r = dict(page=p, native=S.native(p), stored=S.words(p))
     if g.std() < 4:
         return dict(r, words=0)
@@ -40,7 +45,7 @@ def sample(p):
         else g
     )
     a = np.array(Image.fromarray(m).resize((m.shape[1] * 3 // 4, m.shape[0] * 3 // 4), Image.LANCZOS))
-    pg = page(a, O_langs(), 300, mark=False)
+    pg = page(a, lang, 300, mark=False)
     W = [w for _, L in pg for _, l in L for w in l]
     P = [w[0].strip('.,;:()[]"\'').lower() for w in W]
     lines = lambda tag: sum(
@@ -70,10 +75,10 @@ def sample(p):
         two=bool(two(m)),
         missed=missed(size(g, 4), scale(pg, t, g, a), 400),
     )
-    if W and r['conf'] < 65 and 'frk' in LANGS:  # perhaps Fraktur
+    if W and r['conf'] < 65 and 'frk' in installed:  # perhaps Fraktur
         F = [w for _, l in tess(a, 'frk', 3, 300) for w in l]
         r['frk'] = float(np.mean([w[1] for w in F])) if F else 0
-    if W and r['conf'] < 60 and 'heb' in LANGS:
+    if W and r['conf'] < 60 and 'heb' in installed:
         F = [w for _, l in tess(a, 'heb', 3, 300) for w in l]
         r['heb'] = float(np.mean([w[1] for w in F])) if F else 0
         r['hebn'] = sum(bool(re.search('[א-ת]{2}', w[0])) for w in F) / max(1, len(F))
@@ -109,47 +114,49 @@ def two(m):
     return split(J, X0, X1) > 0.55
 
 
-LANGS = set()
-
-
-def O_langs():
-    global LANGS
-    if not LANGS:
-        LANGS = languages()
-    return '+'.join(l for l in ALL.split('+') if l in LANGS)
-
-
-def choose(src, pages=None, progress=lambda d, t, x: None, cancel=None, compare=False, n=8, model=False):
+def choose(
+    src, pages=None, progress=lambda d, t, x: None, cancel=None, compare=False, n=8, model=False,
+    *, worker_limit=0, maxtemp=Options.maxtemp,
+):
     """model: a model is loaded; 'slow': it is loaded, but too slow here to be switched on unasked
     -> dict(tools,langs,reasons {tool:(on,why)},notes,samples)"""
     P = list(pages or range(1, src.n + 1))
     k = min(n, len(P))
     a = 0.06 if len(P) > 30 else 0
     Q = sorted({P[min(len(P) - 1, int(len(P) * (a + (1 - 2 * a) * (i + 0.5) / k)))] for i in range(k)})
-    pool = Pool(src, Options(), min(workers(), len(Q)))
+    if cancel and cancel.is_set():
+        raise pipeline.Cancelled()
+    if not Q:
+        return decide([], compare, model)
+    # Discover languages once for the whole sample, not in every spawned worker.
+    have = languages()
+    installed = tuple(code for code, _ in LANGS if code in have)
+    if not installed:
+        raise pipeline.ScanError('No supported language data installed.')
+    options = Options(langs=installed, maxtemp=maxtemp)
+    pool = Pool(src, options, min(workers(worker_limit), len(Q)))
     R = []
     for r in pool.run(sample, Q, cancel):
         R.append(r)
         progress(len(R), len(Q), 'Looking at sample pages')
     R.sort(key=lambda r: r['page'])
-    return decide(R, compare, model)
+    return decide(R, compare, model, fallback=installed[0])
 
 
-def decide(R, compare=False, model=False):
+def decide(R, compare=False, model=False, *, fallback='eng'):
     T = [r for r in R if r['words'] > 40]
     why = {}
     notes = []
     n = len(T)
     if not T:
-        r = [x for x in R if x['words']]
         notes.append(
             'Little or no print was found on the sample pages. Check the languages and the first result carefully.'
         )
         return dict(
-            tools=['straighten', 'repair', 'clean', 'hyphens'],
-            langs=['eng'],
+            tools=list(DEFAULT),
+            langs=[fallback],
             reasons={
-                k: (k in ('straighten', 'clean', 'hyphens', 'repair'), 'Usual setting; the samples gave no evidence.')
+                k: (k in DEFAULT, 'Usual setting; the samples gave no evidence.')
                 for k in TOOL_IDS
             },
             notes=notes,
@@ -241,7 +248,7 @@ def decide(R, compare=False, model=False):
         if g >= max(3, 0.002 * W):
             langs.append('grc' if po > 0.1 * g or g < 0.3 * W else 'ell')
         if not langs:
-            langs = ['eng']
+            langs = [fallback]
             notes.append('The language could not be recognised. Choose it by hand.')
     old = sum(r['old'] for r in T)
     put(
@@ -268,7 +275,7 @@ def decide(R, compare=False, model=False):
     g = sum(r['greek'] for r in T)
     put(
         'doublecheck',
-        not set(langs) & {'heb', 'grc', 'ell'} or g < 0.3 * W,
+        'heb' not in langs and (not set(langs) & {'grc', 'ell'} or g < 0.3 * W),
         'Recommended for every scan in Latin letters.',
         'Greek and Hebrew words cannot be checked.',
     )
@@ -295,8 +302,3 @@ def decide(R, compare=False, model=False):
 
 def T_in(T):
     return sum(r['lang']['eng'] for r in T) * 0.13  # "in" is also English
-
-
-from .tools import TOOLS
-
-TOOL_IDS = [t.id for t in TOOLS]

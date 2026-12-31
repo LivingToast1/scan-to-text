@@ -20,6 +20,8 @@ def main(argv=None):
         p.add_argument('--json', action='store_true', help='print the report as JSON')
         p.add_argument('--quiet', action='store_true')
         p.add_argument('--password')
+        p.add_argument('--workers', type=int, default=0)
+        p.add_argument('--max-temp', type=int, default=82, help='pause above this processor temperature, 0 for never')
 
     c = s.add_parser('convert', help='convert a scan')
     common(c)
@@ -64,8 +66,6 @@ def main(argv=None):
         help='lines the model reads as a random sample; 0 for every line',
     )
     c.add_argument('--review', metavar='FILE', help='write the words that are still open as a list (.tsv)')
-    c.add_argument('--workers', type=int, default=0)
-    c.add_argument('--max-temp', type=int, default=82, help='pause above this processor temperature, 0 for never')
     c.add_argument('--work', help='folder for finished pages, so a stopped run can go on')
     c.add_argument('--force', action='store_true', help='replace existing output files')
     g = s.add_parser('suggest', help='only say which tools fit a scan, and why')
@@ -141,7 +141,8 @@ def main(argv=None):
             from .auto import choose
 
             ch = choose(
-                src, P, prog, compare=o.cmd == 'convert' and bool(texts), model=o.cmd == 'convert' and bool(o.model)
+                src, P, prog, compare=o.cmd == 'convert' and bool(texts), model=o.cmd == 'convert' and bool(o.model),
+                worker_limit=o.workers, maxtemp=o.max_temp,
             )
             ch['reasons'] = {k: list(v) for k, v in ch['reasons'].items()}
             last[0] = -1
@@ -158,11 +159,12 @@ def main(argv=None):
         T = ls(o.tools) if o.tools else ch['tools'] if ch else []
         if o.level:
             T = paced(T, o.level)
+        include, exclude = set(ls(o.plus)), set(ls(o.without))
         T = [
             t.id
             for t in TOOLS
-            if (t.id in T or t.id in ls(o.plus) or t.id == 'compare' and texts or t.id == 'confirm' and o.model)
-            and t.id not in ls(o.without)
+            if (t.id in T or t.id in include or t.id == 'compare' and texts or t.id == 'confirm' and o.model)
+            and t.id not in exclude
         ]
         L = o.lang.replace(',', '+').split('+') if o.lang else ch['langs'] if ch else ['eng']
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))

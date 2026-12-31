@@ -2,7 +2,7 @@
 
 import base64, io, json, os, pickle, shutil, threading, time, traceback
 from . import __version__
-from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS, LEVELS, PACE, DEPENDS
+from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS, LEVELS, PACE
 from .source import Source, ScanError, parse_pages
 
 
@@ -52,7 +52,6 @@ class App:
             default=DEFAULT,
             levels=[l._asdict() for l in LEVELS],
             pace=sorted(PACE),
-            depends=sorted(DEPENDS),
             help=HELP,
             model=s.modelname(),
             scan=s.scan(),

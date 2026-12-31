@@ -766,9 +766,14 @@ class Window(Adw.ApplicationWindow):
         s.auto = r
         for c, _ in LANGS:
             s.langs[c].set_active(c in r['langs'])
-        for t in TOOLS:
-            s.sw[t.id].set_active(t.id in r['tools'])
-            s.sw[t.id].set_subtitle(r['reasons'][t.id][1])
+        s.setting = True
+        try:
+            for t in TOOLS:
+                s.sw[t.id].set_active(t.id in r['tools'])
+                s.sw[t.id].set_subtitle(r['reasons'][t.id][1])
+        finally:
+            s.setting = False
+        s.showpace()
         s.l_note.set_label('\n'.join(r['notes']))
         s.l_note.set_visible(bool(r['notes']))
         s.say(f'{len(r["tools"])} tools chosen. The reasons stand under each tool.')

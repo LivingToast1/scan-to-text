@@ -546,6 +546,7 @@
         $('bconv').hidden = result && t != 'set';
       }
       function build() {
+        choice = null;
         const s = $('set');
         s.replaceChildren();
         s.append(
@@ -656,7 +657,7 @@
           }
           s.append(c);
         }
-        for (const t of I.pace) $('t_' + t).addEventListener('change', paceNow);
+        for (const t of I.tools) $('t_' + t.id).addEventListener('change', paceNow);
         paceNow();
         const h = $('helpin');
         h.replaceChildren(
@@ -686,9 +687,16 @@
           h.append(c);
         }
       }
+      let choice = null;
       function paceNow() {
         // the slider follows the switches
-        const k = I.levels.findIndex((l) => I.pace.every((t) => I.depends.includes(t) || $('t_' + t).checked == l.tools.includes(t))),
+        if (choice) {
+          for (const t of I.tools) {
+            const same = $('t_' + t.id).checked === choice.tools.includes(t.id);
+            $('w_' + t.id).textContent = (same && choice.reasons[t.id]) || t.summary;
+          }
+        }
+        const k = I.levels.findIndex((l) => I.pace.every((t) => $('t_' + t).checked === l.tools.includes(t))),
           l = I.levels[k];
         if (l) $('pace').value = k + 1;
         $('pace').ariaValueText = l ? l.name : 'Mixed selection';
@@ -997,9 +1005,9 @@
         const e = s.event;
         if (!e) return;
         if (e.kind == 'choice') {
+          choice = e;
           for (const t of I.tools) {
             $('t_' + t.id).checked = e.tools.includes(t.id);
-            $('w_' + t.id).textContent = e.reasons[t.id] || t.summary;
           }
           for (const [l] of I.langs) $('l_' + l).checked = e.langs.includes(l);
           paceNow();
@@ -1186,6 +1194,7 @@
         if (w == 2) {
           $('cmp').textContent = n;
           $('t_compare').checked = true;
+          paceNow();
           return;
         }
         const j = await run('info');

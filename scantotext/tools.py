@@ -160,20 +160,21 @@ LEVELS = [  # from fastest to most accurate; each sets the switches in PACE and 
         (*DEFAULT, 'fine', 'letters', 'doublecheck'),
     ),
 ]
-DEPENDS = {'straighten', 'fine'}  # whether these are worth their time depends on the scan
-PACE = {'straighten', 'fine', 'repair', 'clean', 'hyphens', 'letters', 'doublecheck'}
+PRESETS = {frozenset(l.tools): i for i, l in enumerate(LEVELS, 1)}
+PACE = set().union(*PRESETS)
 
 
 def paced(tools, level):
     """the tools with those that decide speed set as in the level (1 to 5)"""
+    if not 1 <= level <= len(LEVELS):
+        raise ValueError('Invalid speed and accuracy level')
     on = set(tools) - PACE | set(LEVELS[level - 1].tools)
     return [t.id for t in TOOLS if t.id in on]
 
 
 def level(tools):
     """the level (1 to 5) these tools amount to, or 0 for a selection of one's own"""
-    on = set(tools) & PACE - DEPENDS
-    return next((i for i, l in enumerate(LEVELS, 1) if on == set(l.tools) - DEPENDS), 0)
+    return PRESETS.get(frozenset(tools) & PACE, 0)
 
 
 LANGS = [
