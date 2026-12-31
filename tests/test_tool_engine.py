@@ -7,6 +7,14 @@ from scantotext.engine import columns, letterfix, ocrlib, recheck
 
 
 class ToolEngine(unittest.TestCase):
+    def test_compare_requires_twenty_unique_anchors(self):
+        words = [f'word{i}' for i in range(24)]
+        self.assertIsNone(pipeline.place(words[:-1], words))
+        self.assertIsNone(pipeline.place(words * 3, words))
+        self.assertIsNone(pipeline.place(words, list(reversed(words))))
+        marked = [word.upper() for word in words]
+        self.assertEqual(pipeline.place(marked, words).split(), ['0'] * 6 + marked + ['0'] * 6)
+
     def test_join_switch_preserves_compounds(self):
         from scantotext.engine.mkpdf import paras
 

@@ -553,10 +553,12 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
 def place(T, W):
     """the part of the longer text T that these pages W come from, padded so that W fills its middle two thirds"""
     low = [w.lower() for w in T]
+    # A repeated phrase cannot anchor a match. Keep only unique positions.
     at = {}
     for k in range(len(low) - 4):
-        at.setdefault(tuple(low[k : k + 5]), []).append(k)
-    M = [(k, at[g][0]) for k in range(len(W) - 4) if len(at.get(g := tuple(W[k : k + 5]), ())) == 1]
+        phrase = tuple(low[k : k + 5])
+        at[phrase] = None if phrase in at else k
+    M = [(k, pos) for k in range(len(W) - 4) if (pos := at.get(tuple(W[k : k + 5]))) is not None]
     if len(M) < 20:
         return None
     q = max(5, len(M) // 10)
