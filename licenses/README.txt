@@ -7,6 +7,6 @@ DejaVu Serif: see DejaVu-fonts.txt
 pypdfium2 (Apache 2.0 or BSD 3-clause) and PDFium (BSD 3-clause), fpdf2 (LGPL 3.0),
 NumPy (BSD 3-clause), Pillow (MIT-CMU), fontTools (MIT), defusedxml (PSF):
 their licences are installed with each package.
-llama.cpp b13813, the program that runs the local model (in the Flatpak and the Android app): MIT
+llama.cpp b13813, the program that runs the local model (in the Debian package and the Android app): MIT
 Chaquopy 17.2.0 and Python 3.13 (Android app only): MIT and PSF
 The local model is not included. GLM-OCR, the suggested one, is MIT.

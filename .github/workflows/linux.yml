@@ -1,6 +1,6 @@
 name: Debian package
 on:
-  push: {branches: [main, deb], paths: ['deb/**', 'scantotext/**', 'flatpak/*.json', '.github/workflows/linux.yml']}
+  push: {branches: [main, deb], paths: ['deb/**', 'scantotext/**', '.github/workflows/linux.yml']}
   workflow_dispatch:
 permissions: {contents: read}
 jobs:

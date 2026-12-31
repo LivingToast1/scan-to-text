@@ -20,13 +20,6 @@ On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Dou
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
-On other systems, or older ones, use the Flatpak:
-
-    flatpak install --user ScanToText-1.4.0-x86_64.flatpak
-    flatpak run local.scantotext.ScanToText
-
-This also downloads the GNOME 51 runtime from Flathub if you don't have it.
-
 ### Android
 
 Copy the `.apk` to your phone and open it. Android will warn you because it isn't from Google Play. You need Android 8 or newer and a 64-bit ARM phone, which is nearly all of them. It has been used on one Pixel phone and otherwise only on an emulator.
@@ -97,10 +90,6 @@ The files leave your device when you do this, and a long book can use a lot of P
 
 Exit codes: 0 is fine, 1 means some pages failed, 2 is a bad command or a file it can't read, 3 means it was stopped.
 
-With the Flatpak you have to say which folder it can use:
-
-    flatpak run --filesystem="$PWD" --command=scan-to-text local.scantotext.ScanToText convert "$PWD/book.pdf" --auto -o "$PWD/book.odt"
-
 ## Building from source
 
 On Debian, Ubuntu or Mint:
@@ -110,10 +99,7 @@ On Debian, Ubuntu or Mint:
 
 It needs Python 3.10 and Tesseract 5, or newer. If you can't use sudo, `./install.sh --cli-only --fetch-tesseract` installs the command line version without it. `./install.sh --help` has the rest, including `--fetch-model` and `--uninstall`.
 
-Flatpak:
-
-    flatpak install --user flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
-    ./flatpak/build.sh
+Build the Debian package with `bash deb/build.sh`.
 
 For Android, read the top of `android/build.sh`. The Mac zip comes from `mac/pack.sh`.
 

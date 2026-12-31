@@ -25,23 +25,7 @@ def texture(im):
 
 
 def handler(scheme):
-    """whether a program for this kind of link is installed; inside a sandbox only the portal knows"""
-    if not os.path.exists('/.flatpak-info'):
-        return Gio.AppInfo.get_default_for_uri_scheme(scheme) is not None
-    try:
-        r = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
-            'org.freedesktop.portal.Desktop',
-            '/org/freedesktop/portal/desktop',
-            'org.freedesktop.portal.OpenURI',
-            'SchemeSupported',
-            GLib.Variant('(sa{sv})', (scheme, {})),
-            None,
-            Gio.DBusCallFlags.NONE,
-            2000,
-        )
-        return r.unpack()[0]
-    except GLib.Error:
-        return True  # an older portal cannot say: try, and go to the web page if it fails
+    return Gio.AppInfo.get_default_for_uri_scheme(scheme) is not None
 
 
 def conf():

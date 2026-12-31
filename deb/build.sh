@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds dist/scan-to-text_<version>_amd64.deb for Ubuntu 24.04, Linux Mint 22, Debian 13 and later.
-# Downloads are the ones listed, with their checksums, in the Flatpak manifest. Needs: python3, curl, dpkg-deb
+# Downloads are the ones listed, with their checksums, in deb/downloads.txt. Needs: python3, curl, dpkg-deb
 set -e
 cd "$(dirname "$0")/.."
 app=local.scantotext.ScanToText
@@ -17,14 +17,6 @@ umask 022
 mkdir -p "$lib/llama" "$lib/tessdata" "$doc" "$root/usr/bin" "$root/DEBIAN"
 
 # --- parts by others: language data, two Python packages that Ubuntu lacks or has too old, llama-server
-python3 - flatpak/$app.json >"$work/list" <<'P'
-import json, os, sys
-for m in json.load(open(sys.argv[1]))['modules']:
-    for s in m['sources']:
-        name = os.path.basename(s.get('url', ''))
-        if name.endswith('.traineddata') or name.startswith(('fpdf2-', 'pypdfium2-', 'llama-')):
-            print(s['sha256'], name, s['url'])
-P
 while read -r sum name url; do
   file=$cache/$name
   if ! echo "$sum  $file" | sha256sum -c >/dev/null 2>&1; then
@@ -36,7 +28,7 @@ while read -r sum name url; do
     *.whl) python3 -m zipfile -e "$file" "$lib" ;;
     llama-*) mkdir "$work/llama"; tar xzf "$file" -C "$work/llama" --strip-components=1 ;;
   esac
-done <"$work/list"
+done <deb/downloads.txt
 cp -P "$work"/llama/*.so* "$work/llama/llama-server" "$lib/llama/"
 
 # --- the program
