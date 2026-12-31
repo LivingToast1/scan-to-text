@@ -372,6 +372,13 @@ def correct(pages, wits, span=(0, 1)):
             and w[-1] == 'e'
             and w.islower()
             and w[:-1] + 'ae' in FW
+            # A Latin inflection is not evidence against an English word like
+            # "sepulture" read clearly in an English sentence.
+            and not (
+                u[3] >= 85
+                and (U[i - 1][0].lower() in D or U[i + 1][0].lower() in D)
+                and w in words('english2')
+            )
             and not any(x in D for _, x in near(w))
             and not (u[4] and tail(w))
         ):

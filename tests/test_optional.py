@@ -6,6 +6,13 @@ from scantotext.source import ScanError
 
 
 class Optional(unittest.TestCase):
+    def test_english_not_latin(self):
+        from scantotext.engine.correct import correct
+        line = [[w, 93, 0, 0, 0, 0] for w in 'His sepulture was removed from the midst of them'.split()]
+        pages = [[('body', [((1, 1, 1), line)])]]
+        correct(pages, [])
+        self.assertEqual(line[1][0], 'sepulture')
+
     def test_hyphen(self):
         from scantotext.layer import read_layer
         from unittest.mock import Mock
