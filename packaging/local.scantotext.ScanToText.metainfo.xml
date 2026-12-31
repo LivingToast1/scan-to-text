@@ -20,6 +20,7 @@
   <launchable type="desktop-id">local.scantotext.ScanToText.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.2" date="2026-12-31"><description><p>Export a Markdown record or a ZIP with the selected scan and text pages. Review bug reports before posting on GitHub.</p></description></release>
     <release version="1.4.1" date="2026-12-31"><description><p>Optional Gutenberg lookup before conversion with local Qwen3 tool calling.</p></description></release>
     <release version="1.4.0" date="2026-12-31"><description><p>Adds a slider from speed to accuracy, a check with Perplexity, and a clean copy of the scan as pictures only. Flyers and posters are read better: each list item stands on its own line, and light print on a dark ground is read. Noise read from pictures is left out.</p></description></release>
     <release version="1.3.1" date="2026-12-30"><description><p>Mac only: the window is no longer black, and the installer no longer waits for a key.</p></description></release>

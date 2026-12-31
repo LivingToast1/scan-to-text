@@ -664,6 +664,7 @@
           el('h2', { textContent: 'Using the program' }),
         );
         const u = el('div', { className: 'card' });
+        h.append(el('button',{textContent:'Report a bug or bad scan',onclick:reportIssue}));
         for (const [a, b] of I.help)
           u.append(el('details', {}, el('summary', { textContent: a }), el('p', { textContent: b })));
         h.append(u);
@@ -1095,12 +1096,21 @@
         );
         say('Check the finished text', B);
       };
+      function reportIssue() {
+        const open = async (scan) => host.browse(await run('issue', {scan}));
+        say('GitHub will receive the version and basic run settings, not your files or text. Review the draft before posting it publicly.', [
+          ['Cancel', null], ['Bug draft', () => open(false)], ['Bad scan draft', () => open(true)],
+        ]);
+      }
       $('bexp').onclick = () =>
         result
           ? say('Save the text, or have it checked', [
               ['Close', null],
               [I.clean.title, cleanCopy],
               ['Check with Perplexity', perplexity],
+              ['Tools and results (.md)', () => host.save('.md', I.scan.name)],
+              ['Scan, text and tools (.zip)', () => host.save('.zip', I.scan.name)],
+              ['Report a bug or bad scan', reportIssue],
               ['OpenDocument (.odt)', () => host.save('.odt', I.scan.name)],
               ['PDF', () => host.save('.pdf', I.scan.name)],
             ])

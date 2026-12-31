@@ -431,10 +431,15 @@ class App:
         return len(s.r.notes['review'])
 
     def export(s, a):
-        from .export import export
+        from .report import save
 
-        export(s.r, a['path'], 'hyphens' in s.opt.tools, s.src.paths)
+        save(s.r, s.src, s.opt, a['path'])
         return True
+
+    def issue(s, a):
+        from .report import issue
+
+        return issue(bool(a.get('scan')), s.r, getattr(s, 'opt', None))
 
     def cleanfile(s, a=None):
         return os.path.join(os.path.dirname(s.kept()), 'clean-copy.pdf')

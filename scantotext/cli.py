@@ -28,7 +28,7 @@ def main(argv=None):
         '--output',
         action='append',
         required=True,
-        help='.pdf, .odt or .txt (--mode image: .pdf or .zip); may be given more than once',
+        help='.pdf, .odt, .txt, .md or .zip (--mode image: .pdf or .zip); may be given more than once',
     )
     c.add_argument(
         '--mode',
@@ -115,8 +115,8 @@ def main(argv=None):
                     from .clean import check
 
                     check(f, o.color_mode, o.dpi, o.quality)
-                elif os.path.splitext(f)[1].lower() not in ('.pdf', '.odt', '.txt'):
-                    raise ScanError(f'Output must end in .pdf, .odt or .txt: {f}')
+                elif os.path.splitext(f)[1].lower() not in ('.pdf', '.odt', '.txt', '.zip', '.md'):
+                    raise ScanError(f'Output must end in .pdf, .odt, .txt, .zip or .md: {f}')
                 if os.path.exists(f) and not o.force:
                     raise ScanError(f'{f} exists already. Use --force to replace it.')
                 if any(os.path.abspath(f) == os.path.abspath(p) for p in o.scan):
@@ -166,21 +166,22 @@ def main(argv=None):
         ]
         L = o.lang.replace(',', '+').split('+') if o.lang else ch['langs'] if ch else ['eng']
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
+        options = Options(
+            tuple(T),
+            tuple(L),
+            tuple(P),
+            tuple(texts),
+            o.workers,
+            o.model or '',
+            o.confirm_lines,
+            maxtemp=o.max_temp,
+            force_ocr=o.force_ocr,
+            lookup=o.lookup,
+            book=o.book,
+        )
         r = convert(
             src,
-            Options(
-                tuple(T),
-                tuple(L),
-                tuple(P),
-                tuple(texts),
-                o.workers,
-                o.model or '',
-                o.confirm_lines,
-                maxtemp=o.max_temp,
-                force_ocr=o.force_ocr,
-                lookup=o.lookup,
-                book=o.book,
-            ),
+            options,
             prog,
             threading.Event(),
             o.work,
@@ -195,10 +196,10 @@ def main(argv=None):
                     'page\ttext\tother reading\tsource\n'
                     + ''.join(f"{v['page']}\t{v['old']}\t{v['suggest'] or ''}\t{v['why']}\n" for v in rv)
                 )
-        from .export import export
+        from .report import save
 
         for f in o.output:
-            export(r, f, 'hyphens' in T, o.scan)
+            save(r, src, options, f)
             say('Written: ' + f)
         rep = dict(
             tools=T,

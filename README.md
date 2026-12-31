@@ -16,6 +16,12 @@ For local tool calling, add [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Q
 
 Downloads precede conversion. The app then checks for matching phrases across the local reading before comparing OCR words. It never replaces pages with a download. A passage match does not establish the edition. Check quotations against the scan. Missing matches and connection failures leave ordinary conversion available.
 
+## Export and report problems
+
+After converting, choose **Tools and results (.md)** for a record of the settings, pages, checks and errors. **Scan, text and tools (.zip)** contains Scan.pdf, Text.pdf and Tools.md. Only the selected pages are included, in conversion order. Treat the ZIP as private. On the command line, use `-o review.zip` or `-o tools.md`.
+
+Use Help on Android or the main menu on desktop to report a bug or bad scan. Opening the draft sends basic settings to GitHub. It does not attach the scan, extracted text, filename or ZIP. Describe the problem, remove any private details, then submit the public issue yourself.
+
 ## Installing
 
 Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/releases).
@@ -24,7 +30,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.4.1_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.2_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -36,7 +42,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.4.1-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.2-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

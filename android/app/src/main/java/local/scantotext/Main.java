@@ -284,6 +284,8 @@ public class Main extends Activity {
                                 new Intent(Intent.ACTION_CREATE_DOCUMENT)
                                         .addCategory(Intent.CATEGORY_OPENABLE)
                                         .setType(
+                                                ext.equals(".md") ? "text/markdown" :
+                                                ext.equals(".zip") ? "application/zip" :
                                                 !ext.equals(".odt")
                                                         ? "application/pdf"
                                                         : "application/vnd.oasis.opendocument.text")
@@ -296,6 +298,7 @@ public class Main extends Activity {
         @JavascriptInterface
         public void browse(String url) {
             if (!url.startsWith("https://huggingface.co/")
+                    && !url.startsWith("https://github.com/LivingToast1/scan-to-text/issues/new?")
                     && !url.equals("https://www.perplexity.ai/computer")) return;
             runOnUiThread(
                     () -> {
@@ -330,7 +333,7 @@ public class Main extends Activity {
                     () -> {
                         clip(prompt);
                         if (!hand(null, null)) {
-                            saveExt = ".zip";
+                            saveExt = ".handover";
                             go(
                                     new Intent(Intent.ACTION_CREATE_DOCUMENT)
                                             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -726,7 +729,7 @@ public class Main extends Activity {
     void save(Uri u) {
         pool.execute(
                 () -> {
-                    boolean zip = saveExt.equals(".zip");
+                    boolean zip = saveExt.equals(".handover");
                     File f = new File(getCacheDir(), "export" + saveExt);
                     try {
                         if (zip) f = handover(true).get(0);

@@ -101,6 +101,10 @@ class Window(Adw.ApplicationWindow):
             ('pdf', lambda *_: s.save('.pdf'), '<Control>e'),
             ('odt', lambda *_: s.save('.odt'), '<Control><Shift>e'),
             ('pplx', s.perplexity, None),
+            ('record', lambda: s.save('.md'), None),
+            ('bundle', lambda: s.save('.zip'), None),
+            ('bug', lambda: s.report_issue(False), None),
+            ('badscan', lambda: s.report_issue(True), None),
             ('clean', s.clean, None),
         ):
             a = Gio.SimpleAction.new(n, None)
@@ -235,6 +239,8 @@ class Window(Adw.ApplicationWindow):
         h.pack_start(s.b_open)
         m = Gio.Menu()
         m.append('Set up a local model', 'win.setup')
+        m.append('Report a bug on GitHub…', 'win.bug')
+        m.append('Report a bad scan on GitHub…', 'win.badscan')
         m.append('Help', 'win.help')
         m.append('About ' + NAME, 'win.about')
         s.b_menu = Gtk.MenuButton(icon_name='open-menu-symbolic', menu_model=m, tooltip_text='Main menu')
@@ -244,6 +250,8 @@ class Window(Adw.ApplicationWindow):
         e = Gio.Menu()
         e.append('PDF document (.pdf)', 'win.pdf')
         e.append('OpenDocument text (.odt)', 'win.odt')
+        e.append('Tools and results (.md)', 'win.record')
+        e.append('Scan, text and tools (.zip)', 'win.bundle')
         x = Gio.Menu()
         x.append('Check with Perplexity', 'win.pplx')
         e.append_section(None, x)
@@ -346,6 +354,8 @@ class Window(Adw.ApplicationWindow):
         s.a_pdf.set_enabled(r)
         s.a_odt.set_enabled(r)
         s.a_pplx.set_enabled(r)
+        s.a_record.set_enabled(r)
+        s.a_bundle.set_enabled(r)
         s.a_clean.set_enabled(o and not s.busy)
         s.b_exp.set_sensitive(o and not s.busy)
         s.b_chk.set_sensitive(r)
@@ -958,17 +968,33 @@ class Window(Adw.ApplicationWindow):
         show()
         d.present(s)
 
-    def write(s, path):
-        from .export import export
+    def report_issue(s, bad):
+        from .report import issue
 
-        export(s.result, path, s.textok, s.src.paths)
+        url = issue(bad, s.result, getattr(s, 'opt', None))
+        d = Adw.AlertDialog(
+            heading='Review a public GitHub issue?',
+            body='GitHub receives the app version and basic run settings, not your files or text. Review the draft in your browser before submitting it publicly.',
+        )
+        d.add_response('cancel', 'Cancel')
+        d.add_response('open', 'Open draft')
+        d.connect('response', lambda _, choice: s.browse(url) if choice == 'open' else None)
+        d.present(s)
+
+    def write(s, path):
+        from .report import save
+
+        save(s.result, s.src, s.opt, path)
 
     def save(s, ext):
         d = Gtk.FileDialog(
             title='Export',
             modal=True,
             initial_name=s.src.name + ' text' + ext,
-            filters=s.filt('PDF document' if ext == '.pdf' else 'OpenDocument text', [ext[1:]]),
+            filters=s.filt(
+                {'.pdf': 'PDF document', '.odt': 'OpenDocument text', '.md': 'Markdown', '.zip': 'ZIP archive'}[ext],
+                [ext[1:]],
+            ),
         )
 
         def f(d, r):
