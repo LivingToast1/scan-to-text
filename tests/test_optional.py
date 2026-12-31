@@ -13,6 +13,12 @@ class Optional(unittest.TestCase):
         correct(pages, [])
         self.assertEqual(line[1][0], 'sepulture')
 
+    def test_latin_survives_english_guard(self):
+        from scantotext.engine.correct import correct
+        line = [[w, 93, 0, 0, 0, 0] for w in 'locus sepulture est'.split()]
+        correct([[('body', [((1, 1, 1), line)])]], [])
+        self.assertEqual(line[1][0], 'sepulturæ')
+
     def test_hyphen(self):
         from scantotext.layer import read_layer
         from unittest.mock import Mock

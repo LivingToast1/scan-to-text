@@ -154,6 +154,7 @@ BAD = _Bad(
     }
 )
 FN = set('of the and in to for on at if but by with from that was is he his it an i after under'.split())
+ENGLISH_CUES = (FN - {'in', 'is', 'an', 'i', 'his', 'he'}) | {'without', 'except', 'their', 'were', 'which'}
 LOOK = {
     ('e', 'c'),
     ('c', 'e'),
@@ -376,7 +377,7 @@ def correct(pages, wits, span=(0, 1)):
             # "sepulture" read clearly in an English sentence.
             and not (
                 u[3] >= 85
-                and (U[i - 1][0].lower() in D or U[i + 1][0].lower() in D)
+                and (U[i - 1][0].lower() in ENGLISH_CUES or U[i + 1][0].lower() in ENGLISH_CUES)
                 and w in words('english2')
             )
             and not any(x in D for _, x in near(w))
