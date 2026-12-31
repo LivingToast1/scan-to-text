@@ -1,4 +1,4 @@
-SCAN TO TEXT 1.2.0 - INSTALLATION ON A MAC
+SCAN TO TEXT @VERSION@ - INSTALLATION ON A MAC
 
 For macOS 12 or later, with an Apple or Intel processor. An internet
 connection is needed for the installation (about 350 MB), not afterwards.

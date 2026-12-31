@@ -13,8 +13,8 @@ jobs:
       - name: Pack and install
         run: |
           bash mac/pack.sh "$RUNNER_TEMP/out"
-          cd "$RUNNER_TEMP/out" && unzip -q ScanToText-1.2.0-mac.zip
-          bash "ScanToText-1.2.0-mac/Install Scan to Text.command" </dev/null
+          cd "$RUNNER_TEMP/out" && unzip -q ScanToText-*-mac.zip && cd ScanToText-*-mac
+          bash "Install Scan to Text.command" </dev/null
           ~/.local/bin/scan-to-text --version
       - name: Run the tests
         run: SCANTOTEXT_COMMAND="$HOME/.local/bin/scan-to-text" ~/Library/scan-to-text/env/bin/python -m unittest discover -s tests -v

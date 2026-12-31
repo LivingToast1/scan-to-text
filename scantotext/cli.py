@@ -1,76 +1,193 @@
 """Command line. Exit codes: 0 done; 1 some pages failed; 2 wrong use or unreadable file; 3 stopped."""
-import argparse,json,os,sys,threading
+
+import argparse, json, os, sys, threading
 from . import __version__
-from .tools import TOOLS,LANGS,DEFAULT,BY
+from .tools import TOOLS, LANGS, DEFAULT, BY
+
+
 def main(argv=None):
-    a=argparse.ArgumentParser(prog='scan-to-text',description='Turn a scanned book or article into text. The scan is never changed.',epilog='Example: scan-to-text convert book.pdf --auto -o book.odt -o book_text.pdf')
-    a.add_argument('--version',action='version',version=__version__); s=a.add_subparsers(dest='cmd',required=True,metavar='convert | suggest | tools')
+    a = argparse.ArgumentParser(
+        prog='scan-to-text',
+        description='Turn a scanned book or article into text. The scan is never changed.',
+        epilog='Example: scan-to-text convert book.pdf --auto -o book.odt -o book_text.pdf',
+    )
+    a.add_argument('--version', action='version', version=__version__)
+    s = a.add_subparsers(dest='cmd', required=True, metavar='convert | suggest | tools')
+
     def common(p):
-        p.add_argument('scan',nargs='+',help='one PDF, or one or more images'); p.add_argument('--pages',default='',help='for example 1-20,35'); p.add_argument('--json',action='store_true',help='print the report as JSON'); p.add_argument('--quiet',action='store_true'); p.add_argument('--password')
-    c=s.add_parser('convert',help='convert a scan'); common(c)
-    c.add_argument('-o','--output',action='append',required=True,help='.pdf, .odt or .txt; may be given more than once'); c.add_argument('--auto',action='store_true',help='choose tools and languages from sample pages')
-    c.add_argument('--tools',help='comma-separated tool names; see "tools"'); c.add_argument('--with',dest='plus',default='',help='tools to add'); c.add_argument('--without',default='',help='tools to leave out'); c.add_argument('--lang',help='languages, for example eng+lat'); c.add_argument('--compare',action='append',default=[],metavar='TEXT',help='plain text of the same work'); c.add_argument('--title'); c.add_argument('--model',metavar='FOLDER',help='folder of a local reading model; switches "confirm" on'); c.add_argument('--confirm-lines',type=int,default=60,metavar='N',help='lines the model reads as a random sample; 0 for every line'); c.add_argument('--review',metavar='FILE',help='write the words that are still open as a list (.tsv)')
-    c.add_argument('--workers',type=int,default=0); c.add_argument('--max-temp',type=int,default=82,help='pause above this processor temperature, 0 for never'); c.add_argument('--work',help='folder for finished pages, so a stopped run can go on'); c.add_argument('--force',action='store_true',help='replace existing output files')
-    g=s.add_parser('suggest',help='only say which tools fit a scan, and why'); common(g)
-    t=s.add_parser('tools',help='list tools and languages'); t.add_argument('--json',action='store_true')
-    o=a.parse_args(argv); say=lambda *x:None if getattr(o,'quiet',False) else print(*x,file=sys.stderr,flush=True)
-    if o.cmd=='tools':
-        if o.json: print(json.dumps(dict(tools=[t._asdict() for t in TOOLS],default=DEFAULT,languages=dict(LANGS)),ensure_ascii=False,indent=1))
+        p.add_argument('scan', nargs='+', help='one PDF, or one or more images')
+        p.add_argument('--pages', default='', help='for example 1-20,35')
+        p.add_argument('--json', action='store_true', help='print the report as JSON')
+        p.add_argument('--quiet', action='store_true')
+        p.add_argument('--password')
+
+    c = s.add_parser('convert', help='convert a scan')
+    common(c)
+    c.add_argument(
+        '-o', '--output', action='append', required=True, help='.pdf, .odt or .txt; may be given more than once'
+    )
+    c.add_argument('--auto', action='store_true', help='choose tools and languages from sample pages')
+    c.add_argument('--tools', help='comma-separated tool names; see "tools"')
+    c.add_argument('--with', dest='plus', default='', help='tools to add')
+    c.add_argument('--without', default='', help='tools to leave out')
+    c.add_argument('--lang', help='languages, for example eng+lat')
+    c.add_argument('--compare', action='append', default=[], metavar='TEXT', help='plain text of the same work')
+    c.add_argument('--title')
+    c.add_argument('--model', metavar='FOLDER', help='folder of a local reading model; switches "confirm" on')
+    c.add_argument(
+        '--confirm-lines',
+        type=int,
+        default=60,
+        metavar='N',
+        help='lines the model reads as a random sample; 0 for every line',
+    )
+    c.add_argument('--review', metavar='FILE', help='write the words that are still open as a list (.tsv)')
+    c.add_argument('--workers', type=int, default=0)
+    c.add_argument('--max-temp', type=int, default=82, help='pause above this processor temperature, 0 for never')
+    c.add_argument('--work', help='folder for finished pages, so a stopped run can go on')
+    c.add_argument('--force', action='store_true', help='replace existing output files')
+    g = s.add_parser('suggest', help='only say which tools fit a scan, and why')
+    common(g)
+    t = s.add_parser('tools', help='list tools and languages')
+    t.add_argument('--json', action='store_true')
+    o = a.parse_args(argv)
+    say = lambda *x: None if getattr(o, 'quiet', False) else print(*x, file=sys.stderr, flush=True)
+    if o.cmd == 'tools':
+        if o.json:
+            print(
+                json.dumps(
+                    dict(tools=[t._asdict() for t in TOOLS], default=DEFAULT, languages=dict(LANGS)),
+                    ensure_ascii=False,
+                    indent=1,
+                )
+            )
         else:
-            for t in TOOLS: print(f'{t.id:12} {t.name}. {t.summary}\n{"":13}Best for: {t.best}')
-            print('\nLanguages: '+', '.join(f'{k} ({v})' for k,v in LANGS))
+            for t in TOOLS:
+                print(f'{t.id:12} {t.name}. {t.summary}\n{"":13}Best for: {t.best}')
+            print('\nLanguages: ' + ', '.join(f'{k} ({v})' for k, v in LANGS))
         return 0
-    from .source import Source,ScanError,parse_pages
-    from .pipeline import Options,convert,Cancelled
-    last=[-1]
-    def prog(d,n,x):
-        q=int(20*d/max(1,n))
-        if q!=last[0] or d==n: last[0]=q; say(f'{d}/{n} {x}')
+    from .source import Source, ScanError, parse_pages
+    from .pipeline import Options, convert, Cancelled
+
+    last = [-1]
+
+    def prog(d, n, x):
+        q = int(20 * d / max(1, n))
+        if q != last[0] or d == n:
+            last[0] = q
+            say(f'{d}/{n} {x}')
+
     try:
-        ls=lambda x:[i.strip() for i in x.split(',') if i.strip()]
-        if o.cmd=='convert':
+        ls = lambda x: [i.strip() for i in x.split(',') if i.strip()]
+        if o.cmd == 'convert':
             for f in o.output:
-                if os.path.splitext(f)[1].lower() not in('.pdf','.odt','.txt'): raise ScanError(f'Output must end in .pdf, .odt or .txt: {f}')
-                if os.path.exists(f) and not o.force: raise ScanError(f'{f} exists already. Use --force to replace it.')
-                if any(os.path.abspath(f)==os.path.abspath(p) for p in o.scan): raise ScanError('The scan itself cannot be overwritten.')
-                if not os.path.isdir(os.path.dirname(os.path.abspath(f))): raise ScanError(f'Folder not found for {f}')
-            bad=[x for v in(o.tools or '',o.plus,o.without) for x in ls(v) if x not in BY]
-            if bad: raise ScanError('Unknown tool: '+', '.join(bad))
-            texts=[]
+                if os.path.splitext(f)[1].lower() not in ('.pdf', '.odt', '.txt'):
+                    raise ScanError(f'Output must end in .pdf, .odt or .txt: {f}')
+                if os.path.exists(f) and not o.force:
+                    raise ScanError(f'{f} exists already. Use --force to replace it.')
+                if any(os.path.abspath(f) == os.path.abspath(p) for p in o.scan):
+                    raise ScanError('The scan itself cannot be overwritten.')
+                if not os.path.isdir(os.path.dirname(os.path.abspath(f))):
+                    raise ScanError(f'Folder not found for {f}')
+            bad = [x for v in (o.tools or '', o.plus, o.without) for x in ls(v) if x not in BY]
+            if bad:
+                raise ScanError('Unknown tool: ' + ', '.join(bad))
+            texts = []
             for f in o.compare:
-                if not os.path.isfile(f): raise ScanError(f'File not found: {f}')
-                texts.append(open(f,encoding='utf8',errors='replace').read())
-        src=Source(o.scan,o.password); P=parse_pages(o.pages,src.n); ch=None
-        if o.cmd=='suggest' or o.auto or not o.tools:
+                if not os.path.isfile(f):
+                    raise ScanError(f'File not found: {f}')
+                with open(f, encoding='utf8', errors='replace') as h:
+                    texts.append(h.read())
+        src = Source(o.scan, o.password)
+        P = parse_pages(o.pages, src.n)
+        ch = None
+        if o.cmd == 'suggest' or o.auto or not o.tools:
             from .auto import choose
-            ch=choose(src,P,prog,compare=o.cmd=='convert' and bool(texts),model=o.cmd=='convert' and bool(o.model)); ch['reasons']={k:list(v) for k,v in ch['reasons'].items()}; last[0]=-1
-        if o.cmd=='suggest':
-            if o.json: print(json.dumps(ch,ensure_ascii=False,indent=1))
+
+            ch = choose(
+                src, P, prog, compare=o.cmd == 'convert' and bool(texts), model=o.cmd == 'convert' and bool(o.model)
+            )
+            ch['reasons'] = {k: list(v) for k, v in ch['reasons'].items()}
+            last[0] = -1
+        if o.cmd == 'suggest':
+            if o.json:
+                print(json.dumps(ch, ensure_ascii=False, indent=1))
             else:
-                print('Languages: '+'+'.join(ch['langs']))
-                for t in TOOLS: print(f'{"on " if ch["reasons"][t.id][0] else "off"} {t.id:12} {ch["reasons"][t.id][1]}')
-                for x in ch['notes']: print('Note: '+x)
+                print('Languages: ' + '+'.join(ch['langs']))
+                for t in TOOLS:
+                    print(f'{"on " if ch["reasons"][t.id][0] else "off"} {t.id:12} {ch["reasons"][t.id][1]}')
+                for x in ch['notes']:
+                    print('Note: ' + x)
             return 0
-        T=ls(o.tools) if o.tools else ch['tools']
-        T=[t.id for t in TOOLS if (t.id in T or t.id in ls(o.plus) or t.id=='compare' and texts or t.id=='confirm' and o.model) and t.id not in ls(o.without)]; L=o.lang.replace(',','+').split('+') if o.lang else ch['langs'] if ch else ['eng']
-        say('Tools: '+', '.join(T)+'; languages: '+'+'.join(L)); r=convert(src,Options(tuple(T),tuple(L),tuple(P),tuple(texts),o.workers,o.model or '',o.confirm_lines,o.max_temp),prog,threading.Event(),o.work)
-        if o.title: r.title=o.title
-        rv=r.notes.get('review',[]); mo=r.notes.get('model')
+        T = ls(o.tools) if o.tools else ch['tools']
+        T = [
+            t.id
+            for t in TOOLS
+            if (t.id in T or t.id in ls(o.plus) or t.id == 'compare' and texts or t.id == 'confirm' and o.model)
+            and t.id not in ls(o.without)
+        ]
+        L = o.lang.replace(',', '+').split('+') if o.lang else ch['langs'] if ch else ['eng']
+        say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
+        r = convert(
+            src,
+            Options(tuple(T), tuple(L), tuple(P), tuple(texts), o.workers, o.model or '', o.confirm_lines, o.max_temp),
+            prog,
+            threading.Event(),
+            o.work,
+        )
+        if o.title:
+            r.title = o.title
+        rv = r.notes.get('review', [])
+        mo = r.notes.get('model')
         if o.review:
-            with open(o.review,'w',encoding='utf8') as h: h.write('page\ttext\tother reading\tsource\n'+''.join(f"{v['page']}\t{v['old']}\t{v['suggest'] or ''}\t{v['why']}\n" for v in rv))
+            with open(o.review, 'w', encoding='utf8') as h:
+                h.write(
+                    'page\ttext\tother reading\tsource\n'
+                    + ''.join(f"{v['page']}\t{v['old']}\t{v['suggest'] or ''}\t{v['why']}\n" for v in rv)
+                )
         from .export import export
-        for f in o.output: export(r,f,'hyphens' in T,o.scan); say('Written: '+f)
-        rep=dict(tools=T,languages=L,pages=len(r.pages),words=r.notes['words'],letters_corrected=r.notes['letters'],pages_repaired=r.notes['repaired'],pages_to_check=r.notes['check'],failed=r.errors,comparison={k:v for k,v in r.notes['stats'].items() if k in('fixed','texts_used','texts_unused')},double_check=r.notes.get('recheck'),model=mo,to_review=len(rv),notes=ch['notes'] if ch else [],output=o.output)
-        if o.json: print(json.dumps(rep,ensure_ascii=False,indent=1))
+
+        for f in o.output:
+            export(r, f, 'hyphens' in T, o.scan)
+            say('Written: ' + f)
+        rep = dict(
+            tools=T,
+            languages=L,
+            pages=len(r.pages),
+            words=r.notes['words'],
+            letters_corrected=r.notes['letters'],
+            pages_repaired=r.notes['repaired'],
+            pages_to_check=r.notes['check'],
+            failed=r.errors,
+            comparison={k: v for k, v in r.notes['stats'].items() if k in ('fixed', 'texts_used', 'texts_unused')},
+            double_check=r.notes.get('recheck'),
+            model=mo,
+            to_review=len(rv),
+            notes=ch['notes'] if ch else [],
+            output=o.output,
+        )
+        if o.json:
+            print(json.dumps(rep, ensure_ascii=False, indent=1))
         else:
-            print(f'{rep["pages"]} pages, {rep["words"]} words, {rep["letters_corrected"]} words corrected, {len(rep["pages_repaired"])} pages repaired.')
-            if 'recheck' in r.notes: print(f"Double-check: {len(r.notes['recheck']['fixed'])} words corrected.")
+            print(
+                f'{rep["pages"]} pages, {rep["words"]} words, {rep["letters_corrected"]} words corrected, {len(rep["pages_repaired"])} pages repaired.'
+            )
+            if 'recheck' in r.notes:
+                print(f"Double-check: {len(r.notes['recheck']['fixed'])} words corrected.")
             if mo:
                 from .model import sentence
+
                 print(sentence(mo))
-            if rv: print(f'{len(rv)} words are still open'+('.' if o.review else '; --review FILE lists them.'))
-            if r.notes['check']: print('Some print may still be missing on pages '+', '.join(map(str,r.notes['check'])))
-            for p,e in r.errors.items(): print(f'Page {p} failed: {e}')
+            if rv:
+                print(f'{len(rv)} words are still open' + ('.' if o.review else '; --review FILE lists them.'))
+            if r.notes['check']:
+                print('Some print may still be missing on pages ' + ', '.join(map(str, r.notes['check'])))
+            for p, e in r.errors.items():
+                print(f'Page {p} failed: {e}')
         return 1 if r.errors else 0
-    except (ScanError,ValueError) as e: print(f'Error: {e}',file=sys.stderr); return 2
-    except (KeyboardInterrupt,Cancelled): print('Stopped.',file=sys.stderr); return 3
+    except (ScanError, ValueError) as e:
+        print(f'Error: {e}', file=sys.stderr)
+        return 2
+    except (KeyboardInterrupt, Cancelled):
+        print('Stopped.', file=sys.stderr)
+        return 3

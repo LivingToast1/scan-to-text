@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds dist/ScanToText-1.2.0-android-arm64.apk
+# Builds dist/ScanToText-<version>-android-arm64.apk
 # Needs: ANDROID_HOME with platform 36, build-tools 36, NDK 28.2.13676358 and CMake 3.31.6; JDK 17-21; Gradle 9; Python 3.13; curl
 # Signing: STT_KEYSTORE (alias scantotext) and STT_KEYPASS. Keep that key: updates must carry the same one.
 set -e
-cd "$(dirname "$0")"; D=$PWD; W=${BUILD_DIR:-$D/build}; ABIS=${STT_ABIS:-arm64-v8a}; mkdir -p "$W" ../dist app/jni app/tess/tessdata app/py
+cd "$(dirname "$0")"; D=$PWD; V=$(sed -n "s/^__version__ = '\(.*\)'/\1/p" ../scantotext/__init__.py); W=${BUILD_DIR:-$D/build}; ABIS=${STT_ABIS:-arm64-v8a}; mkdir -p "$W" ../dist app/jni app/tess/tessdata app/py
 N=$ANDROID_HOME/ndk/28.2.13676358; K=$ANDROID_HOME/cmake/3.31.6/bin; STRIP=$N/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
 get(){ [ -s "$W/$3" ] || { curl -fsSL -o "$W/$3.part" "$1"; mv "$W/$3.part" "$W/$3"; }; echo "$2  $W/$3" | sha256sum -c --quiet; }
 get https://github.com/DanBloomberg/leptonica/releases/download/1.87.0/leptonica-1.87.0.tar.gz c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7 lept.tgz
@@ -34,4 +34,4 @@ while read -r H F; do [ -s app/tess/tessdata/$F ] || curl -fsSL -o app/tess/tess
 rm -rf app/py/scantotext; cp -r ../scantotext app/py/; rm -rf app/py/scantotext/{gui.py,__pycache__,engine/__pycache__}
 mkdir -p app/tess/licenses; cp ../LICENSE ../licenses/* app/tess/licenses/
 "${GRADLE:-gradle}" --no-daemon -q assembleRelease
-cp app/build/outputs/apk/release/app-release.apk ../dist/ScanToText-1.2.0-android-${STT_NAME:-arm64}.apk; echo "Built dist/ScanToText-1.2.0-android-${STT_NAME:-arm64}.apk"
+cp app/build/outputs/apk/release/app-release.apk ../dist/ScanToText-$V-android-${STT_NAME:-arm64}.apk; echo "Built dist/ScanToText-$V-android-${STT_NAME:-arm64}.apk"

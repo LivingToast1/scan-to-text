@@ -1,4 +1,5 @@
 """Scan to Text: turns scanned books and articles into readable text."""
-__version__='1.2.0'
-APP_ID='local.scantotext.ScanToText'
-NAME='Scan to Text'
+
+__version__ = '1.3.0'
+APP_ID = 'local.scantotext.ScanToText'
+NAME = 'Scan to Text'

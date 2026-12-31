@@ -10,20 +10,20 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 ### Linux
 
-    flatpak install --user ScanToText-1.2.0-x86_64.flatpak
+    flatpak install --user ScanToText-1.3.0-x86_64.flatpak
     flatpak run local.scantotext.ScanToText
 
 This also downloads the GNOME 51 runtime from Flathub if you don't have it.
 
 ### Android
 
-Copy the `.apk` to your phone and open it. Android will warn you because it isn't from Google Play. You need Android 8 or newer and a 64-bit ARM phone, which is nearly all of them. So far it has only been tried on an emulator.
+Copy the `.apk` to your phone and open it. Android will warn you because it isn't from Google Play. You need Android 8 or newer and a 64-bit ARM phone, which is nearly all of them. It has been used on one Pixel phone and otherwise only on an emulator.
 
 ### Mac
 
 Nobody has run this on a Mac yet. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.2.0-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.3.0-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
@@ -35,7 +35,7 @@ Open a scan, press "Choose tools for me", then Convert. When it's done, press Ex
 
 Check the result against the scan before you quote from it. There will be mistakes, and more of them in Latin and Greek.
 
-Photos of pages work too. Take one page per photo, from straight above, with decent light. Slanted or curved pages get straightened out, but blurry ones come out badly and it can't split a photo of an open book into two pages. The Android app can take the photos itself.
+Photos of pages work too. Take one page per photo, from straight above, with decent light. Slanted or curved pages get straightened out, and a strip of the facing page is cut off. Blurry photos come out badly, words that disappear into the binding are often wrong, and it can't split a photo of an open book into two pages. The Android app can take the photos itself.
 
 ## Fixing mistakes
 
@@ -54,7 +54,7 @@ The app shows you how to add them when you first open it. GLM-OCR likes to moder
 - Fraktur is full of errors.
 - Small Greek footnotes and raised note numbers are often wrong.
 - If a misread word happens to be a real word, nothing will flag it.
-- On Android, closing the app during the GLM-OCR check loses that conversion.
+- On Android, closing the app during a check loses the check, though not the text.
 
 ## Command line
 
