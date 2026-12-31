@@ -180,7 +180,12 @@ def main(argv=None):
             if (t.id in T or t.id in include or t.id == 'compare' and texts or t.id == 'confirm' and o.model)
             and t.id not in exclude
         ]
-        L = [code.strip() for code in o.lang.replace(',', '+').split('+')] if o.lang else ch['langs'] if ch else ['eng']
+        if o.lang is not None:
+            L = [code.strip() for code in o.lang.replace(',', '+').split('+') if code.strip()]
+            if not L:
+                raise ScanError('Choose at least one language.')
+        else:
+            L = ch['langs'] if ch else ['eng']
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
         options = Options(
             tuple(T),

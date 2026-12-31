@@ -20,6 +20,7 @@
   <launchable type="desktop-id">local.scantotext.ScanToText.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.2" date="2026-12-31"><description><p>Recover interrupted Android model installs without importing damaged optional files. Ignore empty language codes in command-line lists.</p></description></release>
     <release version="1.6.1" date="2026-12-31"><description><p>Reduce unnecessary language checks and improve PDF layout, review exports and interrupted model installs.</p></description></release>
     <release version="1.6.0" date="2026-12-31"><description><p>Add eight OCR models, three optional downloads and multilingual PDF and ODT export.</p></description></release>
     <release version="1.5.1" date="2026-12-31"><description><p>Detect Hebrew on short and mixed pages. Flag uncertain readings and reduce false Latin suggestions on English pages.</p></description></release>

@@ -61,6 +61,11 @@ class SecondReading(unittest.TestCase):
 
 
 class PackDirectory(unittest.TestCase):
+    def test_language_list_excludes_blanks(self):
+        listing = Mock(stdout='List of available languages (2):\neng\n  lat  \n  \n', stderr='')
+        with patch('subprocess.run', return_value=listing), patch('scantotext.packs.installed', return_value={'cop'}):
+            self.assertEqual(pipeline.languages(), {'eng', 'lat', 'cop'})
+
     def test_header_formats(self):
         self.addCleanup(packs.default_dir.cache_clear)
         for header in ['"/opt/My OCR/tessdata/"', '/opt/My OCR/tessdata/']:
@@ -174,6 +179,59 @@ class InterruptedModelInstall(unittest.TestCase):
         self.pair(self.incoming, 'next')
         self.assertEqual(self.install(), 'next.gguf')
 
+    def test_bad_optional_backup_does_not_block_visual_install(self):
+        self.pair(self.dest, 'current')
+        self.pair(self.previous, 'prior')
+        (self.previous / self.qwen).write_bytes(b'bad!')
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertFalse((self.dest / self.qwen).exists())
+        self.assertEqual((self.dest / 'mmproj-next.gguf').read_bytes(), b'picture')
+        self.assertEqual(next(self.root.glob('recovered-*/model/' + self.qwen)).read_bytes(), b'bad!')
+
+    def test_stray_backup_file(self):
+        self.pair(self.dest, 'current')
+        self.previous.write_bytes(b'keep')
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertEqual(next(self.root.glob('recovered-*/model')).read_bytes(), b'keep')
+        self.assertTrue(self.app.has_recovered_models())
+
+    def test_previous_only_bad_qwen_is_not_reinstalled(self):
+        self.pair(self.previous, 'prior')
+        (self.previous / self.qwen).write_bytes(b'bad!')
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertFalse((self.dest / self.qwen).exists())
+
+    def test_active_link_is_parked_before_import(self):
+        external = self.root / 'external'
+        self.pair(external, 'outside')
+        self.dest.symlink_to(external, target_is_directory=True)
+        self.incoming.mkdir()
+        (self.incoming / self.qwen).write_bytes(b'good')
+        self.assertEqual(self.install(), self.qwen)
+        self.assertFalse((external / self.qwen).exists())
+        self.assertTrue((external / 'outside.gguf').exists())
+
+    def test_backup_link_is_never_followed(self):
+        target = self.root / 'external'
+        target.mkdir()
+        (target / self.qwen).write_bytes(b'good')
+        self.previous.symlink_to(target, target_is_directory=True)
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertFalse((self.dest / self.qwen).exists())
+        self.assertEqual((target / self.qwen).read_bytes(), b'good')
+        self.assertTrue(next(self.root.glob('recovered-*/model')).is_symlink())
+
+    def test_dangling_backup(self):
+        self.pair(self.dest, 'current')
+        self.previous.symlink_to(self.root / 'missing')
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertTrue(next(self.root.glob('recovered-*/model')).is_symlink())
+
     def test_both_survive_keep_prior_and_recover_qwen(self):
         self.pair(self.dest, 'current')
         self.pair(self.previous, 'prior')
@@ -213,3 +271,33 @@ class InterruptedModelInstall(unittest.TestCase):
         self.assertEqual(self.app.modelname(), 'prior.gguf')
         self.assertEqual((self.dest / self.qwen).read_bytes(), b'good')
         self.assertFalse(self.previous.exists())
+
+    def test_link_failure_keeps_good_copy_and_installs_visual_pair(self):
+        self.pair(self.dest, 'current')
+        (self.dest / self.qwen).write_bytes(b'good')
+        self.pair(self.incoming, 'next')
+        with patch.object(os, 'link', side_effect=OSError('link unavailable')):
+            self.assertEqual(self.install(), 'next.gguf')
+        self.assertEqual(next(self.root.glob('recovered-*/model/' + self.qwen)).read_bytes(), b'good')
+
+    def test_invalid_then_interrupted_then_successful_retry(self):
+        self.pair(self.dest, 'current')
+        self.pair(self.previous, 'prior')
+        (self.previous / self.qwen).write_bytes(b'good')
+        self.incoming.mkdir()
+        with self.assertRaises(ScanError):
+            self.install()
+        self.assertTrue(self.previous.is_dir())
+        self.pair(self.incoming, 'next')
+        rename = os.rename
+        def interrupt(src, dst):
+            if Path(src) == self.incoming:
+                raise OSError('interrupted')
+            rename(src, dst)
+        with patch.object(os, 'rename', side_effect=interrupt), self.assertRaises(OSError):
+            self.install()
+        self.assertEqual(self.app.modelname(), 'current.gguf')
+        self.assertEqual((self.previous / self.qwen).read_bytes(), b'good')
+        self.pair(self.incoming, 'next')
+        self.assertEqual(self.install(), 'next.gguf')
+        self.assertEqual((self.dest / self.qwen).read_bytes(), b'good')

@@ -72,7 +72,8 @@ def languages():
     except OSError as e:
         raise ScanError('Tesseract, the reading engine, was not found.') from e
     from .packs import installed
-    return set((r.stdout + r.stderr).split('\n')[1:]) | installed()
+    lines = (r.stdout + '\n' + r.stderr).strip().splitlines()
+    return {line.strip() for line in lines[1:] if line.strip()} | installed()
 
 
 def _sensor():

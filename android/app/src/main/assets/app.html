@@ -751,6 +751,7 @@
              el('button', {textContent:'Download Qwen3', onclick:()=>host.browse(S.qwen.url)}),
              el('button', {textContent:'Install file', onclick:()=>host.pick(3)})));
         m.replaceChildren(
+          ...(I.recovered ? [p('Recovered model files remain in app storage. Check available space in Android Settings before downloading another model.')] : []),
           h('Optional: Qwen3'),
           p((I.qwen ? 'Qwen3 is installed. ' : '') + 'Identify book titles locally without GLM-OCR. Internet lookup still requires your permission for each PDF.'),
           el('label',{className:'row'},el('span',{textContent:I.qwen?'Reinstall Qwen3 (1.84 GB)':'Set up Qwen3 (1.84 GB)'}),
@@ -1215,11 +1216,13 @@
         if (w == 3) {
           I.model = j.model;
           I.qwen = j.qwen;
+          I.recovered = j.recovered;
           $('mod').textContent = j.model || 'None';
           $('setup').hidden = true;
           host.seen();
           return say([j.qwen ? 'Qwen3 is ready for optional book lookup.' : '',
-            j.model ? 'GLM-OCR is ready for image checks.' : ''].filter(Boolean).join(' '));
+            j.model ? 'GLM-OCR is ready for image checks.' : '',
+            j.recovered ? 'Recovered model files were kept and may use extra storage.' : ''].filter(Boolean).join(' '));
         }
         opened(j);
       }

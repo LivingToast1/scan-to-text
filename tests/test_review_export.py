@@ -18,6 +18,20 @@ def result(lines, tag='body'):
 
 
 class ReviewOutput(TestCase):
+    def test_empty_language_segments(self):
+        src = SimpleNamespace(name='Book', n=1, paths=[])
+        for raw, expected in [('eng, ', ('eng',)), ('eng++lat', ('eng', 'lat')), (' , + ', None), ('', None)]:
+            with self.subTest(raw=raw), patch('scantotext.source.Source', return_value=src), \
+                 patch('scantotext.pipeline.convert', return_value=result(['text'])) as convert, \
+                 patch('scantotext.report.save'), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                status = cli.main(['convert', 'input.pdf', '--level', '1', '--lang', raw, '-o', 'out.pdf'])
+                if expected:
+                    self.assertEqual(status, 0)
+                    self.assertEqual(convert.call_args.args[1].langs, expected)
+                else:
+                    self.assertEqual(status, 2)
+                    convert.assert_not_called()
+
     def test_empty(self):
         self.assertEqual(scripts.line(None, '', 11), 0)
 

@@ -46,6 +46,7 @@ class App:
         return dict(
             setup=dict(about=ABOUT, files=FILES, qwen=EXTRA, page=PAGE),
             qwen=os.path.isfile(os.path.join(s.modeldir(), SEARCH_MODEL)),
+            recovered=s.has_recovered_models(),
             version=__version__,
             tools=[t._asdict() for t in TOOLS],
             groups=GROUPS,
@@ -229,6 +230,11 @@ class App:
     def modeldir(s):
         return os.environ['SCANTOTEXT_MODEL']
 
+    def has_recovered_models(s):
+        parent = os.path.dirname(os.path.abspath(s.modeldir()))
+        with os.scandir(parent) as entries:
+            return any(e.name.startswith('recovered-') and e.is_dir(follow_symlinks=False) for e in entries)
+
     def modelname(s):
         from .model import find
 
@@ -245,39 +251,72 @@ class App:
         q, old = os.path.join(t, SEARCH_MODEL), os.path.join(dest, SEARCH_MODEL)
         if s.st['busy']:
             raise ScanError('Wait for conversion to finish before installing models.')
+
+        def park(path):
+            import tempfile
+            folder = tempfile.mkdtemp(prefix='recovered-', dir=os.path.dirname(dest))
+            saved = os.path.join(folder, 'model')
+            os.rename(path, saved)
+            return saved
+
         try:
             backup = dest + '.previous'
+            prior = None
+            for entry in (dest, backup):
+                if os.path.islink(entry) or (os.path.lexists(entry) and not os.path.isdir(entry)):
+                    park(entry)
             if os.path.isdir(backup):
                 if not os.path.exists(dest):
                     os.rename(backup, dest)
                 else:
-                    # Both names survived an interrupted install. Keep the
-                    # older directory intact, including any separate Qwen file.
-                    import tempfile
-                    recovered = tempfile.mkdtemp(prefix='recovered-', dir=os.path.dirname(dest))
-                    os.rename(backup, os.path.join(recovered, 'model'))
-                    prior = os.path.join(recovered, 'model', SEARCH_MODEL)
-                    if not os.path.isfile(q) and not os.path.exists(old) and os.path.isfile(prior):
-                        check_qwen(prior)
-                        os.link(prior, old)
-            if os.path.isfile(q):
+                    prior = os.path.join(backup, SEARCH_MODEL)
+            if os.path.lexists(q):
+                if os.path.islink(q) or not os.path.isfile(q):
+                    raise ScanError('Choose a regular Qwen3 model file.')
                 check_qwen(q)
                 if len(os.listdir(t)) == 1:
                     os.makedirs(dest, exist_ok=True)
                     os.replace(q, old)
+                    if prior:
+                        park(backup)
                     return SEARCH_MODEL
             find(t)
-            if not os.path.exists(q) and os.path.isfile(old):
-                os.link(old, q)
-            if os.path.isdir(dest):
-                os.rename(dest, backup)
+            keep_live = False
+            # A broken optional copy must not block a valid visual pair.
+            # Link only into staging, so failure leaves the live pair intact.
+            if not os.path.exists(q):
+                for candidate in (old, prior):
+                    if not candidate or os.path.islink(candidate) or not os.path.isfile(candidate):
+                        continue
+                    try:
+                        check_qwen(candidate)
+                        os.link(candidate, q)
+                    except ScanError:
+                        continue
+                    except OSError:
+                        # An unreadable or unlinkable live copy may still be
+                        # good. Keep it intact rather than deleting it below.
+                        keep_live |= candidate == old
+                        continue
+                    break
+            saved = park(backup) if prior else None
+            moved = False
             try:
+                if os.path.isdir(dest):
+                    os.rename(dest, backup)
+                    moved = True
                 os.rename(t, dest)
             except OSError:
-                if os.path.isdir(backup):
+                if moved:
                     os.rename(backup, dest)
+                if saved:
+                    os.rename(saved, backup)
+                    os.rmdir(os.path.dirname(saved))
                 raise
-            shutil.rmtree(backup, ignore_errors=True)
+            if keep_live:
+                park(backup)
+            else:
+                shutil.rmtree(backup, ignore_errors=True)
         finally:
             shutil.rmtree(t, ignore_errors=True)
         return s.modelname()
