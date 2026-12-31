@@ -180,7 +180,7 @@ def main(argv=None):
             if (t.id in T or t.id in include or t.id == 'compare' and texts or t.id == 'confirm' and o.model)
             and t.id not in exclude
         ]
-        L = o.lang.replace(',', '+').split('+') if o.lang else ch['langs'] if ch else ['eng']
+        L = [code.strip() for code in o.lang.replace(',', '+').split('+')] if o.lang else ch['langs'] if ch else ['eng']
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
         options = Options(
             tuple(T),
@@ -208,10 +208,8 @@ def main(argv=None):
         mo = r.notes.get('model')
         if o.review:
             with open(o.review, 'w', encoding='utf8') as h:
-                h.write(
-                    'page\ttext\tother reading\tsource\n'
-                    + ''.join(f"{v['page']}\t{v['old']}\t{v['suggest'] or ''}\t{v['why']}\n" for v in rv)
-                )
+                from .export import write_review
+                write_review(h, rv)
         from .report import save
 
         for f in o.output:
@@ -230,6 +228,7 @@ def main(argv=None):
             adaptive_contrast=r.notes.get('contrast', []),
             contrast_corrections=r.notes.get('contrast_fixes', []),
             verified_pdf_text=r.notes.get('layer_verified', []),
+            pdf_warnings=r.notes.get('pdf_warnings', []),
             pages_to_check=r.notes['check'],
             failed=r.errors,
             comparison={k: v for k, v in r.notes['stats'].items() if k in ('fixed', 'texts_used', 'texts_unused')},

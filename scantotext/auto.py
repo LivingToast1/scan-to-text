@@ -197,10 +197,11 @@ def sample(p):
         if len(vocabulary & DISTINCT[code]) < 2:
             counts[code] = 0
     if counts['eng'] or counts['ita']:
-        counts['lat'] -= sum(
+        shared = sum(
             a == 'in' or a == 'et' and b == 'al' or a == 'ad' and b.isdigit()
             for a, b in zip(P, P[1:] + [''])
         )
+        counts['lat'] = max(0, counts['lat'] - shared)
     lines = lambda tag: sum(
         1
         for a_, L in pg
@@ -424,7 +425,8 @@ def decide(R, compare=False, model=False, *, installed=None):
         if (x >= 0.15 * tot and lead[l]) or (lead[l] >= max(1, 0.2 * n) and x >= 0.1 * tot)
         or l in distinct and x >= 0.05 * tot
     ]
-    latin = L['lat'] - sum(r.get('shared_in', 0) for r in T)
+    # Older saved sample reports supplied the overlap separately.
+    latin = max(0, L['lat'] - sum(r.get('shared_in', 0) for r in T))
     latin_note = 'eng' in langs and latin >= 0.02 * W and not set(langs) & {'fra', 'ita', 'spa', 'nld', 'por'}
     if 'lat' not in langs and (latin_note or any(r.get('latin_passage') for r in T)):
         langs.append('lat')
@@ -495,12 +497,14 @@ def decide(R, compare=False, model=False, *, installed=None):
         '',
     )
     put('compare', compare, 'You supplied another text.', 'No other text was supplied.')
-    latin_script = set(langs) - {'heb', 'grc', 'ell'} - SCRIPTS.keys()
+    from .engine.recheck import LISTS, NO_DICTIONARY
+    latin_script = set(langs).intersection(LISTS)
     put(
         'doublecheck',
-        bool(latin_script) and (len(latin_script) == len(langs) or g + heb_count + sum(scripts.values()) < 0.3 * W),
-        'Recommended for every scan in Latin letters.',
-        'Only words in Latin letters can be checked.' if langs else 'Choose an installed language first.',
+        bool(latin_script) and not NO_DICTIONARY.intersection(langs)
+        and (len(latin_script) == len(langs) or g + heb_count + sum(scripts.values()) < 0.3 * W),
+        'Check doubtful words against the available dictionaries.',
+        'No suitable dictionary for the selected languages.' if langs else 'Choose an installed language first.',
     )
     put(
         'confirm',

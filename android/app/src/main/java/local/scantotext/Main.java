@@ -730,6 +730,7 @@ public class Main extends Activity {
         pool.execute(
                 () -> {
                     boolean zip = saveExt.equals(".handover");
+                    String warning = "";
                     File f = new File(getCacheDir(), "export" + saveExt);
                     try {
                         if (zip) f = handover(true).get(0);
@@ -744,6 +745,7 @@ public class Main extends Activity {
                                                             .put("path", f.getPath())
                                                             .toString()));
                             if (j.has("error")) throw new IOException(j.getString("error"));
+                            warning = j.optString("ok", "");
                         }
                         try (InputStream i = new FileInputStream(f);
                                 OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
@@ -751,7 +753,7 @@ public class Main extends Activity {
                         }
                         js(
                                 (zip ? "handed(" : "copied(" + SAVE + ",null,")
-                                        + JSONObject.quote(about(u)[0])
+                                        + JSONObject.quote(about(u)[0] + (warning.isEmpty() ? "" : "\n" + warning))
                                         + ")");
                     } catch (Throwable e) {
                         fail(e.getMessage() == null ? e.toString() : e.getMessage());

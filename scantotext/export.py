@@ -6,6 +6,13 @@ from . import NAME, __version__
 from .engine.mkpdf import paras, make
 
 
+def write_review(stream, rows):
+    stream.write('page\ttext\tother reading\tsource\n')
+    for row in rows:
+        values = (row['page'], row['old'], row['suggest'] or '', row['why'])
+        stream.write('\t'.join(' '.join(str(value).split()) for value in values) + '\n')
+
+
 def blocks(pg, join):
     B = [(t, p) for t, P in paras(pg, join) for p in P if p.strip()]
     return [b for b in B if b[0] != 'margin'], [p for t, p in B if t == 'margin']
@@ -105,7 +112,9 @@ def txt(r, dst, join=True):
 
 
 def pdf(r, dst, join=True):
-    make(r.pages, r.title, dst, r.title, r.numbers, join, r.notes.get('blank', ()))
+    notices = []
+    make(r.pages, r.title, dst, r.title, r.numbers, join, r.notes.get('blank', ()), notices)
+    r.notes['pdf_warnings'] = notices
     if any(pg and pg[0][0] == 'layer' for pg in r.pages):
         from .layer import verify
 

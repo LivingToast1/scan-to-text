@@ -1,6 +1,6 @@
 """Writes one text page per scan page."""
 
-import re, os
+import re, os, warnings
 from fpdf import FPDF
 from fontTools.ttLib import TTFont
 from .vocab import DATA
@@ -92,7 +92,12 @@ def wrap(t, z, w, pdf=None):
     return ls
 
 
-def make(pages, title, dst, source, numbers=None, join=True, blank=()):
+def make(pages, title, dst, source, numbers=None, join=True, blank=(), notices=None):
+    def warn(message):
+        if notices is not None:
+            notices.append(message)
+        warnings.warn(message, UserWarning, stacklevel=2)
+
     pdf = FPDF(unit='pt', format='letter')
     pdf.set_auto_page_break(False)
     pdf.set_margin(0)
@@ -133,28 +138,37 @@ def make(pages, title, dst, source, numbers=None, join=True, blank=()):
             )
             pdf.text(X, Y + 10, '[' + label + ']')
             continue
+        prepared = [(tag, clean(p)) for tag, p in B]
+        if prepared != B:
+            if any(tag == 'layer' for tag, _ in pg):
+                raise ValueError(f'Unsupported text-layer character on page {i+1}. Export ODT or TXT.')
+            warn(f'Page {i+1}: unsupported OCR characters replaced or removed. See ODT or TXT for the reading.')
         z = 11
         while True:
             L = []
             pt = None
-            for t, p in B:
+            for t, cleaned in prepared:
                 q = z if t == 'b' else z * 0.86
                 if pt and t != pt:
                     L.append((None, q * 0.6, ''))
-                cleaned = clean(p)
-                if cleaned != p:
-                    raise ValueError(f'Unsupported PDF character on output page {i+1}. Export ODT or TXT.')
                 L += [(q, q * (1.65 if SPECIAL.search(l) else 1.32), l) for l in wrap(cleaned, q, WD, pdf)]
                 L.append((None, q * (0.35 if len(B) < 60 else 0.05), ''))
                 pt = t
             if sum(l[1] for l in L) <= HT or z <= 4.5:
                 break
             z -= 0.5
+        # Keep the scan-to-page mapping even for large tables and unbroken URLs.
+        height = sum(h for _, h, _ in L)
+        factor = min(1, HT / max(1, height))
+        if factor < 1:
+            warn(f'Page {i+1}: dense text reduced to fit. Use ODT for larger type.')
         y = Y
         f = None
         for q, h, l in L:
-            y += h
+            y += h * factor
             if q:
+                width = line(pdf, l, q) if SPECIAL.search(l) else W(l, q)
+                q *= min(factor, WD / max(1, width))
                 if q != f:
                     pdf.set_font('S', '', q)
                     f = q

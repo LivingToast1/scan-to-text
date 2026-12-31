@@ -246,6 +246,20 @@ class App:
         if s.st['busy']:
             raise ScanError('Wait for conversion to finish before installing models.')
         try:
+            backup = dest + '.previous'
+            if os.path.isdir(backup):
+                if not os.path.exists(dest):
+                    os.rename(backup, dest)
+                else:
+                    # Both names survived an interrupted install. Keep the
+                    # older directory intact, including any separate Qwen file.
+                    import tempfile
+                    recovered = tempfile.mkdtemp(prefix='recovered-', dir=os.path.dirname(dest))
+                    os.rename(backup, os.path.join(recovered, 'model'))
+                    prior = os.path.join(recovered, 'model', SEARCH_MODEL)
+                    if not os.path.isfile(q) and not os.path.exists(old) and os.path.isfile(prior):
+                        check_qwen(prior)
+                        os.link(prior, old)
             if os.path.isfile(q):
                 check_qwen(q)
                 if len(os.listdir(t)) == 1:
@@ -255,9 +269,6 @@ class App:
             find(t)
             if not os.path.exists(q) and os.path.isfile(old):
                 os.link(old, q)
-            backup = dest + '.previous'
-            if os.path.exists(backup):
-                raise ScanError('A previous model installation needs recovery.')
             if os.path.isdir(dest):
                 os.rename(dest, backup)
             try:
@@ -463,7 +474,9 @@ class App:
         from .report import save
 
         save(s.r, s.src, s.opt, a['path'])
-        return True
+        if a['path'].lower().endswith(('.pdf', '.zip')):
+            return '\n'.join(s.r.notes.get('pdf_warnings', [])[:5])
+        return ''
 
     def issue(s, a):
         from .report import issue

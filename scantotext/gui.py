@@ -1088,7 +1088,12 @@ class Window(Adw.ApplicationWindow):
                 p += ext
 
             def g(r, e):
-                s.error(str(e), 'The file was not saved') if e else s.say('Saved ' + os.path.basename(p))
+                if e:
+                    return s.error(str(e), 'The file was not saved')
+                warnings = s.result.notes.get('pdf_warnings') if ext in ('.pdf', '.zip') else None
+                if warnings:
+                    return s.error('\n'.join(warnings[:5]), 'Saved with PDF warnings')
+                s.say('Saved ' + os.path.basename(p))
 
             s.bg(lambda: s.write(p), g)
 

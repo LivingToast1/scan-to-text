@@ -269,11 +269,11 @@ def one(p):
         s = S.render(p, 400)
         g = upright(s, O.tools, lang)
         pg, note = read(g, O.tools, lang, s)
-        if unreliable(pg):
-            note['low_confidence'] = True
         from .engine.faint import inspect
 
         inspect(g, pg, note, O.tools, lang)
+        if unreliable(pg):
+            note['low_confidence'] = True
         if g is not s:
             note['dark'] = True
         if 'letters' in O.tools and pg:

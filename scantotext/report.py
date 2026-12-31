@@ -42,6 +42,7 @@ def markdown(r, o):
         '- Step 0: ' + (n.get('lookup') or 'Not run'),
         '- Embedded text retained: ' + ranges(layer),
         '- OCR pages: ' + ranges(raw),
+        *['- PDF warning: ' + warning for warning in n.get('pdf_warnings', ())],
         '- Adaptive contrast: ' + ranges(n.get('contrast', [])),
         f'- Contrast corrections: {len(n.get("contrast_fixes",[]))}',
         '- Likely blank (preserved): ' + ranges(n.get('blank', [])),

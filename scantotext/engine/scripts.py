@@ -164,6 +164,8 @@ class Accent(BasePen):
 
 def line(pdf, text, size, x=None, y=None, width=492):
     """Measure or draw one logical line. Keep the original Unicode for selection."""
+    if not text:
+        return 0
     pieces = []
     advance = 0
     for name, run, rtl in runs(text):

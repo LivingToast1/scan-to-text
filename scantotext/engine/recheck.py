@@ -9,7 +9,10 @@ from . import letterfix as F
 from .ocrlib import tess_many
 from .vocab import words
 
-OTHER = re.compile('[Ͱ-Ͽἀ-῿\u0590-\u05ff]')  # Greek and Hebrew
+OTHER = re.compile(r'[\u0370-\u08ff\u1200-\u139f\u1c80-\u1c8f\u1f00-\u1fff'
+                   r'\u2c80-\u2cff\u2d80-\u2ddf\u2de0-\u2dff\ua640-\ua69f'
+                   r'\uab00-\uab2f\ufb13-\ufdfd\ufe70-\ufefc]')
+NO_DICTIONARY = frozenset(('spa', 'spa_old', 'por', 'nld', 'ita_old'))
 CORE = re.compile(r"^(\W*)(.*?)(\W*)$", re.S)
 LISTS = {
     'eng': ('english', 'english2'),
@@ -26,6 +29,10 @@ _L = {}
 
 def lexicon(langs):
     k = tuple(sorted(langs))
+    # A partial dictionary would mark ordinary Spanish in an English/Spanish
+    # volume as erroneous. Keep confidence and mixed-digit checks available.
+    if NO_DICTIONARY.intersection(k):
+        return frozenset()
     if k not in _L:
         _L[k] = frozenset(w.lower() for l in k for n in LISTS.get(l, ()) for w in words(n))
     return _L[k]
@@ -77,7 +84,7 @@ def doubtful(w, lex):
     p = [x for x in re.split(r"[-’'.]", c) if len(x) > 2]
     if b[:1] == '-':
         return w[1] < 40  # half of a divided word
-    return w[1] < 45 or any(strange(x, lex) for x in p)
+    return w[1] < 45 or bool(lex) and any(strange(x, lex) for x in p)
 
 
 def strip(g, l):

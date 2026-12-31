@@ -1,6 +1,7 @@
 """Optional language data, installed only at the reader's request."""
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import urllib.request
@@ -52,8 +53,14 @@ def install(code, cancel=None):
 
 @lru_cache(maxsize=4)
 def default_dir(tess):
-    output = subprocess.check_output([tess, '--list-langs'], text=True)
-    return Path(output.split('"')[1])
+    from .source import ScanError
+    output = subprocess.check_output([tess, '--list-langs'], text=True, stderr=subprocess.STDOUT)
+    match = re.search(
+        r'(?m)^[ \t]*List of available languages in[ \t]+(?:"([^"\r\n]+)"|(/[^\r\n]*?))[ \t]+\(\d+\):?\s*$',
+        output)
+    if not match:
+        raise ScanError('Cannot locate Tesseract language data. Set TESSDATA_PREFIX to the tessdata directory.')
+    return Path(match[1] or match[2])
 
 
 @lru_cache(maxsize=8)

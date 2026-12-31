@@ -62,13 +62,10 @@ def missed(im, pg, dpi, D=100):
     r = R.any(1)  # a row counts when 10 of 12 neighbouring cells hold uncovered print
     c = 0
     run = 0
-    missed.at = []
-    for y, v in enumerate(list(r) + [False]):
+    for v in list(r) + [False]:
         if v:
             run += 1
         else:
-            if 2 <= run:
-                missed.at.append(((y - run) * cy * 72 / D, y * cy * 72 / D))
             if 2 <= run:
                 c += max(1, round(run * cy / (D / 72 * 11)))
             run = 0

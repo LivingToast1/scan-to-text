@@ -2,7 +2,7 @@
 files, and the user attaches them in the Perplexity app or on its web page."""
 
 import os, re, shutil, zipfile
-from .export import export
+from .export import export, write_review
 
 APP = 'perplexity-app'  # link type registered by the desktop app
 WEB = 'https://www.perplexity.ai/computer'
@@ -112,8 +112,7 @@ def files(r, src, join, folder):
         if V:
             o.append(os.path.join(d, n + ' doubtful words.tsv'))
             with open(o[2], 'w', encoding='utf8') as f:
-                f.write('page\ttext\tother reading\tsource\n')
-                f.writelines(f"{v['page']}\t{v['old']}\t{v['suggest'] or ''}\t{v['why']}\n" for v in V)
+                write_review(f, V)
         return o
     except BaseException:
         shutil.rmtree(d, ignore_errors=True)

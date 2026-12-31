@@ -575,7 +575,6 @@ def correct(pages, wits, span=(0, 1)):
                     a2, h2, b2 = core(u[1][1][0])
                     u[1][0][0] = a + c
                     u[1][1][0] = b2
-                    u[1][1].append('x')
                 log.append((u[2] + 1, w, c, 'witness', u[3], U[i - 1][0] + ' _ ' + U[i + 1][0]))
                 u[0] = c
                 st['fixed'] += 1
