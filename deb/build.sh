@@ -51,9 +51,11 @@ LIB = '/usr/lib/scan-to-text'
 sys.path.insert(0, LIB)
 os.environ['TESSDATA_PREFIX'] = LIB + '/tessdata'
 os.environ.setdefault('SCANTOTEXT_LLAMA', LIB + '/llama/llama-server')
-from scantotext.${pair#*:} import main
 
-sys.exit(main())
+if __name__ == '__main__':  # the worker processes load this file too
+    from scantotext.${pair#*:} import main
+
+    sys.exit(main())
 P
 done
 ln -s scan-to-text-gui "$root/usr/bin/ScantoText"

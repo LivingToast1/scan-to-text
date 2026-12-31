@@ -24,6 +24,7 @@ jobs:
       - name: Run the tests
         run: SCANTOTEXT_COMMAND=/usr/bin/scan-to-text python3 -m unittest discover -s tests -v
       - name: Open the window
+        if: always()
         run: |
           apt-get install -yq xvfb xauth imagemagick dbus-x11 >/dev/null; mkdir -p shots
           cat > /tmp/w.sh <<'S'
