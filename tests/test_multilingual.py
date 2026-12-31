@@ -8,7 +8,8 @@ class Multilingual(unittest.TestCase):
     def test_exports(self):
         lines = ['שלום עולם.', 'שָׁלוֹם עוֹלָם', 'ܫܠܡܐ ܥܠܡܐ.', 'كتاب العربية', 'سلام',
                  'English שלום', 'שלום 123 עולם', 'הספר 123', 'Հայերեն русский',
-                 'ⲡⲗⲟⲅⲟⲥ ግዕዝ', 'Сло́во бѣ̀', 'שלום עולם\nשלום עולם']
+                 '(שלום עולם)', 'ספר (עמוד 123) ולשון', 'العربية ١٢٣', '123 שלום עולם',
+                 'En. (שלום עולם) book', 'ⲡⲗⲟⲅⲟⲥ ግዕዝ', 'Сло́во бѣ̀', 'שלום עולם\nשלום עולם']
         pages = [[('layer', [(0, [[s, 99]]) for s in line.splitlines()])] for line in lines]
         r = SimpleNamespace(title='Book', numbers=list(range(1, len(lines)+1)), pages=pages, notes={})
         with tempfile.TemporaryDirectory() as td:

@@ -927,7 +927,7 @@
       }
       const opts = () => ({
         tools: I.tools.map((t) => t.id).filter((t) => $('t_' + t).checked),
-        langs: I.langs.map((l) => l[0]).filter((l) => $('l_' + l).checked),
+        langs: [...new Set([...(choice?.langs || []), ...I.langs.map(l => l[0])])].filter(l => $('l_' + l).checked),
         pages: $('pages').value,
         lookup:$('lookup').checked, book:$('book').value,
         lines: +$('lines').value,

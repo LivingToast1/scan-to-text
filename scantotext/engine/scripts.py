@@ -194,16 +194,16 @@ def line(pdf, text, size, x=None, y=None, width=492):
     # A mixed line may reorder numbers or whole runs. Supply its logical reading
     # to readers that support ActualText, not a second invisible OCR layer.
     directions = {ud.bidirectional(c) for c in text}
-    mixed = bool(directions & {'R', 'AL'} and (directions & {'L', 'EN', 'AN'} or
+    mixed = bool(directions & {'R', 'AL'} and (any(map(ud.mirrored, text)) or directions & {'L', 'EN', 'AN'} or
                  ud.bidirectional(text[-1]) in ('ON', 'CS', 'ES', 'ET')))
     if mixed:
-        pdf._out('/Span << /ActualText <FEFF' + text.encode('utf-16-be').hex() + '> >> BDC')
-        # PDFium infers span direction from the first text object.
-        anchor = next((c for c in text if c.isascii() and c.isalnum()), None)
-        if anchor and ud.bidirectional(text[0]) in ('R', 'AL'):
-            pdf._out('BT 3 Tr ET')
-            pdf.text(x, y, anchor)
-            pdf._out('BT 0 Tr ET')
+        # Prevent a second mirroring of logical parentheses in PDFium.
+        logical = ''.join(('\u200e' if ud.mirrored(c) else '') + c for c in text)
+        pdf._out('/Span << /ActualText <FEFF' + logical.encode('utf-16-be').hex() + '> >> BDC')
+        # Set direction before any visible glyph, even for a leading number.
+        pdf._out('BT 3 Tr ET')
+        pdf.text(x - 1, y, '.')
+        pdf._out('BT 0 Tr ET')
     def emit(seq):
         if not seq:
             return

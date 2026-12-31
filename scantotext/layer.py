@@ -94,7 +94,13 @@ def verify(result, filename):
                     tp.close()
             finally:
                 page.close()
-            if unicodedata.normalize('NFC', actual).split() != unicodedata.normalize('NFC', page_text(pg)).split():
+            expected = page_text(pg)
+            # Ignore only layout marks inserted by the writer before mirrored
+            # punctuation. Never discard a source mark, letter or vowel point.
+            if '\u200e' not in expected and '\u200e' in actual:
+                actual = ''.join(c for j, c in enumerate(actual) if not (
+                    c == '\u200e' and j+1 < len(actual) and unicodedata.mirrored(actual[j+1])))
+            if unicodedata.normalize('NFC', actual).split() != unicodedata.normalize('NFC', expected).split():
                 raise ValueError(f'PDF text changed on page {p}. Retry with --force-ocr or export plain text.')
             checked.append(p)
     finally:

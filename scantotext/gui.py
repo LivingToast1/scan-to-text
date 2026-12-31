@@ -392,7 +392,8 @@ class Window(Adw.ApplicationWindow):
         return tuple(t.id for t in TOOLS if s.sw[t.id].get_active())
 
     def chosen(s):
-        return tuple(c for c, _ in LANGS if s.langs[c].get_active())
+        priority = (s.auto or {}).get('langs', ())
+        return tuple(c for c in dict.fromkeys([*priority, *s.langs]) if s.langs[c].get_active())
 
     def langtitle(s):
         s.x_lang.set_title(', '.join(n for c, n in LANGS if s.langs[c].get_active()) or 'None chosen')
