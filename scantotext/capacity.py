@@ -56,7 +56,7 @@ def memory_limit():
 
 
 def plan(requested=0, pages=None):
-    if not isinstance(requested, int) or not 0 <= requested <= 32:
+    if isinstance(requested, bool) or not isinstance(requested, int) or not 0 <= requested <= 32:
         raise ScanError('Choose 0 for automatic workers or a number from 1 to 32.')
     cores, threads = detect()
     maximum = 1 if thermal.android() else min(32, threads)

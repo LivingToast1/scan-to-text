@@ -71,7 +71,8 @@ class Efficiency(unittest.TestCase):
                 np.testing.assert_array_equal(actual, expected)
 
     def test_threshold_reference(self):
-        for h, w, dpi in [(320, 401, 300), (55, 37, 400), (1, 9, 72)]:
+        for h, w, dpi in [(320, 401, 300), (55, 37, 400), (1, 9, 72),
+                          (1032, 565, 400), (1031, 563, 300), (512, 511, 150), (264, 111, 600)]:
             page = np.random.default_rng(23).integers(0, 256, (h, w), dtype=np.uint8)
             a = page.astype(np.float32)
             n = max(1, round(dpi / 9 / 8))

@@ -5,6 +5,13 @@ from scantotext.source import ScanError
 
 
 class CapacityTests(unittest.TestCase):
+    def test_boolean_is_not_a_worker_count(self):
+        for value in (True, False):
+            with self.assertRaises(ScanError):
+                c.plan(value)
+        self.assertEqual(c.plan(1)['workers'], 1)
+        self.assertFalse(c.plan(0)['manual'])
+
     def test_affinity(self):
         with patch.object(c.sys, 'platform', 'linux'), patch.object(
             c.os, 'sched_getaffinity', return_value={1, 7, 2}, create=True

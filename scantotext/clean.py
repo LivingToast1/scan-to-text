@@ -39,21 +39,38 @@ def black(g, dpi):
         c = np.pad(x, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
         d = 2 * n + 1
         x = (c[d:, d:] - c[:-d, d:] - c[d:, :-d] + c[:-d, :-d]) / d**2
-        return np.asarray(Image.fromarray(x.astype(np.float32)).resize((w, h), Image.BILINEAR))
+        return Image.fromarray(x.astype(np.float32))
 
-    m = soft(a)
-    # Reuse the variance buffer. Keep the original float32 operation order.
+    mean = soft(a)
     np.square(a, out=a)
-    d = a
-    np.subtract(soft(a), m * m, out=d)
-    np.maximum(d, 0, out=d)
-    np.sqrt(d, out=d)
-    d /= 128
-    d -= 1
-    d *= 0.18
-    d += 1
-    d *= m
-    return g > d
+    second = soft(a)
+    # Only split on an exact 8:1 vertical grid. A row of overlap on each
+    # side keeps the bilinear samples at each seam identical to a full resize.
+    step = 256 if h % k == 0 else h
+    result = np.empty((h, w), dtype=bool) if step < h else None
+    for start in range(0, h, step):
+        end = min(start + step, h)
+        lo, hi = max(0, start - k), min(h, end + k)
+
+        def band(im):
+            if hi - lo < h:
+                im = im.crop((0, lo // k, size[0], hi // k))
+            return np.asarray(im.resize((w, hi - lo), Image.BILINEAR))[start - lo:end - lo]
+
+        m = band(mean)
+        d = a[start:end]
+        np.subtract(band(second), m * m, out=d)
+        np.maximum(d, 0, out=d)
+        np.sqrt(d, out=d)
+        d /= 128
+        d -= 1
+        d *= 0.18
+        d += 1
+        d *= m
+        if result is None:
+            return g > d
+        np.greater(g[start:end], d, out=result[start:end])
+    return result
 
 
 def one(src, p, colour, straighten, dpi):
