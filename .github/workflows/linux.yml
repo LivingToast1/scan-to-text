@@ -1,0 +1,41 @@
+name: Debian package
+on:
+  push: {branches: [main, deb], paths: ['deb/**', 'scantotext/**', 'flatpak/*.json', '.github/workflows/linux.yml']}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  install:
+    strategy: {fail-fast: false, matrix: {os: ['ubuntu:24.04', 'ubuntu:26.04', 'debian:13']}}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: {DEBIAN_FRONTEND: noninteractive}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          apt-get update -q && apt-get install -yq --no-install-recommends curl ca-certificates python3 >/dev/null
+          bash deb/build.sh && sha256sum dist/*.deb
+      - name: Install
+        run: |
+          apt-get install -yq ./dist/*.deb 2>&1 | tail -5
+          cd /tmp && scan-to-text --version && command -v ScantoText
+          LD_LIBRARY_PATH=/usr/lib/scan-to-text/llama /usr/lib/scan-to-text/llama/llama-server --version
+      - name: Run the tests
+        run: SCANTOTEXT_COMMAND=/usr/bin/scan-to-text python3 -m unittest discover -s tests -v
+      - name: Open the window
+        run: |
+          apt-get install -yq xvfb xauth imagemagick dbus-x11 >/dev/null; mkdir -p shots
+          cat > /tmp/w.sh <<'S'
+          timeout 40 ScantoText "$PWD/tests/english.pdf" > shots/log.txt 2>&1 & P=$!
+          sleep 20; import -window root shots/window.png; kill -0 $P && echo still open
+          S
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash /tmp/w.sh; cat shots/log.txt
+          test "$(identify -format %k shots/window.png)" -gt 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "shots-${{ strategy.job-index }}", path: shots}
+      - name: Uninstall
+        run: |
+          apt-get remove -yq scan-to-text | tail -2
+          test ! -e /usr/lib/scan-to-text && test ! -e /usr/bin/ScantoText
