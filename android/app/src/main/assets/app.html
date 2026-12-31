@@ -1016,6 +1016,7 @@
             ...e.notes,
           ].join('\n');
           $('set').scrollTop = 0;
+          if (e.language_warning) say(e.language_warning);
           return;
         }
         if (e.kind == 'clean') {

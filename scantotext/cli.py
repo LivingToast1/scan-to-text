@@ -156,6 +156,10 @@ def main(argv=None):
                 for x in ch['notes']:
                     print('Note: ' + x)
             return 0
+        if ch and ch.get('language_warning') and not o.lang:
+            if ch['needs_language']:
+                raise ScanError(ch['language_warning'] + ' Install the data or specify --lang.')
+            say(ch['language_warning'])
         T = ls(o.tools) if o.tools else ch['tools'] if ch else []
         if o.level:
             T = paced(T, o.level)

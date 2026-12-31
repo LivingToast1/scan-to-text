@@ -776,7 +776,10 @@ class Window(Adw.ApplicationWindow):
         s.showpace()
         s.l_note.set_label('\n'.join(r['notes']))
         s.l_note.set_visible(bool(r['notes']))
-        s.say(f'{len(r["tools"])} tools chosen. The reasons stand under each tool.')
+        if r.get('language_warning'):
+            s.error(r['language_warning'], 'Check the selected languages')
+        else:
+            s.say(f'{len(r["tools"])} tools chosen. The reasons stand under each tool.')
 
     def convert(s):
         from .pipeline import Options, convert, check

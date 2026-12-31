@@ -334,6 +334,7 @@ class App:
                 langs=r['langs'],
                 reasons={k: v[1] for k, v in r['reasons'].items()},
                 notes=r['notes'],
+                language_warning=r.get('language_warning'),
             )
 
         return s._go('Looking at sample pages', f)

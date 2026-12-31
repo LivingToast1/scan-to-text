@@ -73,6 +73,31 @@ class Selection(unittest.TestCase):
                 auto.choose(src, cancel=stop)
             self.assertEqual(discover.call_count, 2)
 
+    def test_missing_language_data(self):
+        with patch.object(auto, 'languages', return_value={'eng'}), patch.object(auto, 'Pool') as pool:
+            pool.return_value.run.return_value = [sample(greek=200, poly=30)]
+            mixed = auto.choose(SimpleNamespace(n=1))
+            self.assertEqual(mixed['langs'], ['eng'])
+            self.assertIn('grc', mixed['language_warning'])
+            self.assertFalse(mixed['needs_language'])
+            pool.return_value.run.return_value = [sample(lang={'eng': 0, 'lat': 70})]
+            unavailable = auto.choose(SimpleNamespace(n=1))
+            self.assertEqual(unavailable['langs'], ['eng'])
+            self.assertIn('lat', unavailable['language_warning'])
+            self.assertTrue(unavailable['needs_language'])
+            self.assertNotIn('letters', unavailable['tools'])
+        with (
+            patch('scantotext.source.Source', return_value=SimpleNamespace(n=1)),
+            patch.object(auto, 'choose', return_value=unavailable),
+            patch.object(pipeline, 'convert', side_effect=pipeline.Cancelled) as convert,
+            patch('sys.stderr'),
+        ):
+            args = ['convert', 'in.pdf', '-o', 'unused.txt', '--auto']
+            self.assertEqual(cli.main(args), 2)
+            convert.assert_not_called()
+            cli.main(args + ['--lang', 'eng'])
+            convert.assert_called_once()
+
     def test_cli_limits_and_manual_overrides(self):
         src = SimpleNamespace(n=1)
         with (

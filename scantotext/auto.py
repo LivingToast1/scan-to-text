@@ -140,10 +140,11 @@ def choose(
         R.append(r)
         progress(len(R), len(Q), 'Looking at sample pages')
     R.sort(key=lambda r: r['page'])
-    return decide(R, compare, model, fallback=installed[0])
+    return decide(R, compare, model, installed=installed)
 
 
-def decide(R, compare=False, model=False, *, fallback='eng'):
+def decide(R, compare=False, model=False, *, installed=None):
+    fallback = installed[0] if installed else 'eng'
     T = [r for r in R if r['words'] > 40]
     why = {}
     notes = []
@@ -250,6 +251,15 @@ def decide(R, compare=False, model=False, *, fallback='eng'):
         if not langs:
             langs = [fallback]
             notes.append('The language could not be recognised. Choose it by hand.')
+    missing = [l for l in langs if installed is not None and l not in installed]
+    if missing:
+        langs = [l for l in langs if l not in missing]
+        message = 'Language data not installed: ' + ', '.join(missing) + '. '
+        if langs:
+            message += 'Only ' + '+'.join(langs) + ' will be used. Check the affected passages.'
+        else:
+            message += f'No detected language is available. Check the fallback ({fallback}) before converting.'
+        notes.append(message)
     old = sum(r['old'] for r in T)
     put(
         'oldspelling',
@@ -275,9 +285,9 @@ def decide(R, compare=False, model=False, *, fallback='eng'):
     g = sum(r['greek'] for r in T)
     put(
         'doublecheck',
-        'heb' not in langs and (not set(langs) & {'grc', 'ell'} or g < 0.3 * W),
+        bool(langs) and 'heb' not in langs and (not set(langs) & {'grc', 'ell'} or g < 0.3 * W),
         'Recommended for every scan in Latin letters.',
-        'Greek and Hebrew words cannot be checked.',
+        'Greek and Hebrew words cannot be checked.' if langs else 'Choose an installed language first.',
     )
     put(
         'confirm',
@@ -297,7 +307,10 @@ def decide(R, compare=False, model=False, *, fallback='eng'):
     if nat and nat < 200:
         notes.append(f'The scan is coarse ({nat} dots per inch). A better scan would give a better text.')
     order = [t for t in TOOL_IDS if why[t][0]]
-    return dict(tools=order, langs=langs, reasons=why, notes=notes, samples=R)
+    result = dict(tools=order, langs=langs or [fallback], reasons=why, notes=notes, samples=R)
+    if missing:
+        result.update(language_warning=message, needs_language=not langs)
+    return result
 
 
 def T_in(T):
