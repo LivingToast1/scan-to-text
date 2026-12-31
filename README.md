@@ -16,7 +16,7 @@ Step 0 checks the [Gutenberg catalogue](https://www.gutenberg.org/ebooks/offline
 
 On desktop, an optional local index at `~/.local/share/scan-to-text/bibliography.jsonl` contains one JSON array per line: collection (libgen or zlibrary), title, author, year, language. Use metadata only, such as the [MajinBook research dataset](https://huggingface.co/datasets/mazieres/majinbook). The app never connects to those libraries or takes download addresses from the index. A catalogue entry establishes neither access rights nor textual accuracy.
 
-For local tool calling, add [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) beside the two GLM-OCR files in Setup. Alternatively place it in `~/.local/share/scan-to-text/models` on desktop. Qwen can call only the book search tool. Without Qwen, the app searches the label directly. GLM-OCR still reads images.
+At startup, “Download local models?” offers **Set up Qwen3 (1.84 GB)**, initially off. To opt in, download [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF), choose **Install file** and select the download. The app checks its SHA-256 checksum before installing a local copy. No GLM-OCR files are needed for book lookup. Choose **Not now** to skip both models. You can return through **Set up a local model**.
 
 Downloads precede conversion. The app then checks for matching phrases across the local reading before comparing OCR words. It never replaces pages with a download. A passage match does not establish the edition. Check quotations against the scan. Missing matches and connection failures leave ordinary conversion available.
 
@@ -26,7 +26,7 @@ At levels 4 and 5, the letter correction tool checks faint print against a secon
 
 For English, choose **Confirm with a local model** with both GLM-OCR files and the optional Qwen3 file installed. Qwen3 considers up to 48 doubtful words in context, fewer for small samples. It closes before GLM-OCR reads the corresponding scan lines independently. A Qwen suggestion cannot change a word on its own. Conflicts are left for review. Names, known words and historical forms require particular care. Without Qwen3 the ordinary image check still works.
 
-This check runs offline. The Step 0 checkbox controls book lookup only. On Android, select all three files together when setting up the models. On the command line use `--model FOLDER`. The Markdown report separates lookup, contrast correction, contextual suggestions and image confirmation.
+This check runs offline. The Step 0 checkbox controls book lookup only. On Android, install Qwen3 separately or select all three files together. On the command line use `--model FOLDER`. The Markdown report separates lookup, contrast correction, contextual suggestions and image confirmation.
 
 ## Export and report problems
 
@@ -42,7 +42,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.4.6_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.7_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -54,7 +54,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.4.6-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.7-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

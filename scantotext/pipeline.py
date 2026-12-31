@@ -518,7 +518,8 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
         repaired=[p for p, v in notes.items() if 'repaired' in v],
         check=[p for p, v in notes.items() if v.get('unread_lines') or v.get('low_confidence')],
     )
-    r = Result(src.name.replace('_', ' '), P, pages, n, err)
+    title = ' '.join(o.book.split()) if o.lookup and o.book.strip() else src.name.replace('_', ' ')
+    r = Result(title, P, pages, n, err)
     if ready:
         ready(r)
     if 'doublecheck' in o.tools and recheck(src, r, o, progress, cancel)['stopped']:

@@ -12,6 +12,29 @@ def tokens(text):
     return re.findall(r'\w+', unicodedata.normalize('NFKC', text).casefold())
 
 
+def read_layer(tp):
+    """PDFium may mark a line-end hyphen with U+0002. Never strip arbitrary controls."""
+    text = tp.get_text_bounded(errors='strict')
+    if '\x02' not in text:
+        return text
+    import pypdfium2.raw as raw
+    from .engine.correct import D
+
+    def join(m):
+        left, right = m.groups()
+        index = m.end(1)
+        if (
+            raw.FPDFText_GetUnicode(tp, index) == 2
+            and raw.FPDFText_IsHyphen(tp, index) == 1
+            and (left + right).lower() in D
+            and not (left.lower() in D and right in D)
+        ):
+            return left + right
+        return m[0]
+
+    return re.sub(r'\b([A-Za-z]+)\x02([a-z]+)\b', join, text)
+
+
 def extract(src, p, lang):
     if not src.pdf:
         return None
@@ -21,7 +44,7 @@ def extract(src, p, lang):
             try:
                 tp = page.get_textpage()
                 try:
-                    text = tp.get_text_bounded(errors='strict')
+                    text = read_layer(tp)
                 finally:
                     tp.close()
             finally:

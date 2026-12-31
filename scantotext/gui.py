@@ -143,7 +143,9 @@ class Window(Adw.ApplicationWindow):
         s.book.set_visible(False)
         s.lookup.connect('toggled', lambda b: s.book.set_visible(b.get_active()))
         g.add(s.book)
-        s.lookup.set_tooltip_text('Qwen3 or the app searches locally. Libraries see catalogue requests and book IDs, not your PDF.')
+        s.lookup.set_tooltip_text(
+            'Qwen3 or the app searches locally. Libraries see catalogue requests and book IDs, not your PDF.'
+        )
         g = Adw.PreferencesGroup()
         p.add(g)
         s.b_auto = Gtk.Button(action_name='win.auto')
@@ -525,7 +527,7 @@ class Window(Adw.ApplicationWindow):
         """where to get the model and how to point the program at it; shown once at the first start"""
         from .model import ABOUT, FILES, PAGE, engine
 
-        d = Adw.Dialog(title='Set up a local model', content_width=600, content_height=720)
+        d = Adw.Dialog(title='Download local models?', content_width=600, content_height=720)
         v = Adw.ToolbarView()
         v.add_top_bar(Adw.HeaderBar())
         d.set_child(v)
@@ -538,7 +540,51 @@ class Window(Adw.ApplicationWindow):
             g.add(l)
             return l
 
-        g = Adw.PreferencesGroup(title='Optional: a second reader')
+        from .context import model_file
+        from .model import EXTRA, install_qwen
+
+        g = Adw.PreferencesGroup(title='Optional: Qwen3 for book lookup and text suggestions')
+        p.add(g)
+        present = bool(model_file(s.model))
+        toggle = Gtk.CheckButton(label='Set up Qwen3 (1.84 GB)')
+        g.add(toggle)
+        status = text(
+            g,
+            ('Qwen3 is available. ' if present else '')
+            + 'Qwen3 can identify titles without the image reader. Internet lookup still requires permission for each PDF.',
+        )
+        row = Adw.ActionRow(title='Qwen3-1.7B', subtitle='Download in your browser, then choose the GGUF file.')
+        row.set_visible(False)
+        toggle.connect('toggled', lambda b: row.set_visible(b.get_active()))
+        download = Gtk.Button(label='Download', valign=Gtk.Align.CENTER)
+        download.connect('clicked', lambda *_: s.browse(EXTRA['url']))
+        choose = Gtk.Button(label='Install file', valign=Gtk.Align.CENTER)
+
+        def selected(dialog, result):
+            try:
+                path = dialog.open_finish(result).get_path()
+            except GLib.Error:
+                return
+            if not path:
+                return s.error('Choose a local file.')
+            choose.set_sensitive(False)
+            status.set_text('Copying and verifying Qwen3…')
+
+            def done(value, err):
+                choose.set_sensitive(True)
+                status.set_text(str(err) if err else 'Qwen3 installed. Internet lookup remains optional.')
+
+            s.bg(lambda: install_qwen(path), done)
+
+        def pick(*_):
+            dialog = Gtk.FileDialog(title='Choose Qwen3 GGUF', modal=True, filters=s.filt('GGUF', ['gguf']))
+            dialog.open(s, None, selected)
+
+        choose.connect('clicked', pick)
+        row.add_suffix(download)
+        row.add_suffix(choose)
+        g.add(row)
+        g = Adw.PreferencesGroup(title='Optional: GLM-OCR for reading page images')
         p.add(g)
         text(g, ABOUT)
         if not engine():
@@ -553,12 +599,10 @@ class Window(Adw.ApplicationWindow):
             )
         g = Adw.PreferencesGroup(
             title='Step 1: Download the reader and picture file',
-            description='Each button opens your web browser, which downloads the file. Add Qwen3 for local book search in Step 0.',
+            description='Only GLM-OCR needs these two files. Each button opens your browser.',
         )
         p.add(g)
-        from .model import EXTRA
-
-        for k in FILES + [EXTRA]:
+        for k in FILES:
             r = Adw.ActionRow(title=k['what'], subtitle=f'{k["name"]}, {k["mb"]} MB')
             b = Gtk.Button(
                 label='Download', valign=Gtk.Align.CENTER, tooltip_text='Download ' + k['name'] + ' in the web browser'

@@ -38,12 +38,13 @@ class App:
 
     # ---- called from the window
     def info(s, a):
-        from .model import ABOUT, FILES, PAGE, EXTRA
+        from .model import ABOUT, FILES, PAGE, EXTRA, SEARCH_MODEL
         from . import perplexity as X, clean as C
 
         s.restore()
         return dict(
-            setup=dict(about=ABOUT, files=FILES + [EXTRA], page=PAGE),
+            setup=dict(about=ABOUT, files=FILES, qwen=EXTRA, page=PAGE),
+            qwen=os.path.isfile(os.path.join(s.modeldir(), SEARCH_MODEL)),
             version=__version__,
             tools=[t._asdict() for t in TOOLS],
             groups=GROUPS,
@@ -237,16 +238,36 @@ class App:
 
     def model(s, a):
         """new model files were copied to a waiting folder: use them if they are complete"""
-        from .model import find
+        from .model import find, SEARCH_MODEL, check_qwen
 
-        t = a['path']
+        t, dest = a['path'], s.modeldir()
+        q, old = os.path.join(t, SEARCH_MODEL), os.path.join(dest, SEARCH_MODEL)
+        if s.st['busy']:
+            raise ScanError('Wait for conversion to finish before installing models.')
         try:
+            if os.path.isfile(q):
+                check_qwen(q)
+                if len(os.listdir(t)) == 1:
+                    os.makedirs(dest, exist_ok=True)
+                    os.replace(q, old)
+                    return SEARCH_MODEL
             find(t)
-        except ScanError:
+            if not os.path.exists(q) and os.path.isfile(old):
+                os.link(old, q)
+            backup = dest + '.previous'
+            if os.path.exists(backup):
+                raise ScanError('A previous model installation needs recovery.')
+            if os.path.isdir(dest):
+                os.rename(dest, backup)
+            try:
+                os.rename(t, dest)
+            except OSError:
+                if os.path.isdir(backup):
+                    os.rename(backup, dest)
+                raise
+            shutil.rmtree(backup, ignore_errors=True)
+        finally:
             shutil.rmtree(t, ignore_errors=True)
-            raise
-        shutil.rmtree(s.modeldir(), ignore_errors=True)
-        os.replace(t, s.modeldir())
         return s.modelname()
 
     def stop(s, a):

@@ -5,6 +5,41 @@ import base64, glob, http.client, io, json, math, os, random, re, shutil, socket
 from .source import ScanError
 
 SEARCH_MODEL = 'Qwen3-1.7B-Q8_0.gguf'
+SEARCH_SIZE = 1834426016
+SEARCH_SHA = '061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a'
+
+
+def check_qwen(path):
+    import hashlib
+
+    if os.path.getsize(path) == SEARCH_SIZE:
+        with open(path, 'rb') as f:
+            digest = hashlib.sha256()
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                digest.update(block)
+        if digest.hexdigest() == SEARCH_SHA:
+            return
+    raise ScanError('Qwen3 did not pass verification. Choose the complete ' + SEARCH_MODEL + ' download.')
+
+
+def install_qwen(path):
+    """Copy a selected desktop file without switching or replacing the visual reader."""
+    home = os.path.expanduser('~/.local/share/scan-to-text/models')
+    os.makedirs(home, exist_ok=True)
+    target = os.path.join(home, SEARCH_MODEL)
+    if os.path.exists(target) and os.path.samefile(path, target):
+        check_qwen(path)
+        return target
+    if os.path.getsize(path) != SEARCH_SIZE:
+        raise ScanError('Choose the complete ' + SEARCH_MODEL + ' file.')
+    with tempfile.TemporaryDirectory(dir=home) as tmp:
+        dest = os.path.join(tmp, SEARCH_MODEL)
+        shutil.copyfile(path, dest)
+        check_qwen(dest)
+        os.replace(dest, target)
+    return target
+
+
 EXTRA = dict(
     what='Optional: book search and contextual checks',
     name=SEARCH_MODEL,
@@ -43,7 +78,7 @@ def find(path):
     mm = [g for g in G if 'mmproj' in os.path.basename(g).lower()]
     M = [g for g in G if g not in mm and os.path.basename(g) != SEARCH_MODEL]
     if not os.path.isdir(path):
-        if path in mm or not path.lower().endswith('.gguf'):
+        if path in mm or os.path.basename(path) == SEARCH_MODEL or not path.lower().endswith('.gguf'):
             raise ScanError(WANT)
         M = [path]
     if not M and not mm:

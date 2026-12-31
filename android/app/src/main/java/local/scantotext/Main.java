@@ -682,8 +682,7 @@ public class Main extends Activity {
                             long z = Long.parseLong(a[1]);
                             if (what == MODEL && !a[0].toLowerCase(Locale.ROOT).endsWith(".gguf"))
                                 throw new IOException(
-                                        "Choose the two model files together. Both names end in"
-                                            + " .gguf.");
+                                        "Choose the Qwen3 GGUF file or both GLM-OCR GGUF files.");
                             if (z > dir.getUsableSpace() - 100_000_000L)
                                 throw new IOException(
                                         "There is not enough free space on this device.");

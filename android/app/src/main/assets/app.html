@@ -412,7 +412,7 @@
       </footer>
     </div>
     <div class="over" id="setup" hidden>
-      <header><h1>Set up a local model</h1></header>
+      <header><h1>Download local models?</h1></header>
       <main id="setupin"></main>
       <footer><span class="g"></span><button id="setupno">Not now</button></footer>
     </div>
@@ -731,12 +731,22 @@
             }),
           ),
         );
+        const qcard = el('div', {className:'card', hidden:true},
+          p('Download Qwen3 in your browser, then select the GGUF file. The app verifies its checksum and keeps a local copy.'),
+          el('div', {className:'row'},
+             el('button', {textContent:'Download Qwen3', onclick:()=>host.browse(S.qwen.url)}),
+             el('button', {textContent:'Install file', onclick:()=>host.pick(3)})));
         m.replaceChildren(
-          h('Optional: a second reader'),
+          h('Optional: Qwen3'),
+          p((I.qwen ? 'Qwen3 is installed. ' : '') + 'Identify book titles locally without GLM-OCR. Internet lookup still requires your permission for each PDF.'),
+          el('label',{className:'row'},el('span',{textContent:I.qwen?'Reinstall Qwen3 (1.84 GB)':'Set up Qwen3 (1.84 GB)'}),
+             el('input',{type:'checkbox',checked:false,onchange(){qcard.hidden=!this.checked;}})),
+          qcard,
+          h('Optional: GLM-OCR for reading page images'),
           p(S.about),
           h('Step 1: Download the reader and picture file'),
           p(
-            'Each button opens your web browser, which saves the file in Downloads. Use Wi-Fi. Add Qwen3 for local book search in Step 0.',
+            'Only GLM-OCR needs these two files. Your browser saves them in Downloads. Use Wi-Fi.',
           ),
           c,
           h('Step 2: Wait for both downloads'),
@@ -766,7 +776,7 @@
             textContent: 'You can come back to this page at any time: Help, or Tools under "Checking".',
           }),
         );
-        $('setupno').textContent = I.model ? 'Close' : 'Not now';
+        $('setupno').textContent = I.model || I.qwen ? 'Close' : 'Not now';
         $('setup').hidden = false;
         m.scrollTop = 0;
       }
@@ -1181,12 +1191,12 @@
         const j = await run('info');
         if (w == 3) {
           I.model = j.model;
-          $('mod').textContent = j.model;
+          I.qwen = j.qwen;
+          $('mod').textContent = j.model || 'None';
           $('setup').hidden = true;
           host.seen();
-          return say(
-            'The model is set up. To use it, switch on "Confirm with a local model" in Tools, or press Check after a conversion.',
-          );
+          return say([j.qwen ? 'Qwen3 is ready for optional book lookup.' : '',
+            j.model ? 'GLM-OCR is ready for image checks.' : ''].filter(Boolean).join(' '));
         }
         opened(j);
       }
