@@ -21,9 +21,9 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 ### Mac
 
-Nobody has run this on a Mac yet. If you try it, please open an issue and say what happened.
+An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.3.0-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.3.1-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
