@@ -15,21 +15,52 @@ FW = {
     'fra': 'le la les et des est que qui dans une pour pas du nous vous aux avec sont cette sur',
     'ita': 'il di che la non per una della con sono del gli nella dello delle dalla degli nei ogni anche come',
     'spa': 'el la de que los las y en por una con del para este esta sus como también hay desde',
+    'nld': 'het een van voor met zijn ook op uit niet maar door naar bij deze heeft werd zich wordt om dat dit als aan wij hij hun',
+    'por': 'não nao são estão estáo uma um os as na no nas nos pelo pela pelas pelos dos das ao aos da do '
+           'com se mais também muito para que elas eles sua seus suas é há foi onde como mas',
 }
 FW = {l: set(w.split()) for l, w in FW.items()}
 ALL = 'eng+lat+deu+fra+ita+spa+grc+heb'
+SCRIPTS = {
+    'rus': ('Cyrillic', re.compile('[Ѐ-ӿ]{2,}')),
+    'hye': ('Armenian', re.compile('[Ա-Ֆՠ-ֈ]{2,}')),
+    'ara': ('Arabic', re.compile('[ء-يٮ-ۓە-ۿ]{2,}')),
+    'syr': ('Syriac', re.compile('[ܐ-ܯݍ-ݏ]{2,}')),
+}
 HEBREW = re.compile(r'[א-ת]{2,}')
 GREEK = re.compile('[α-ω]{2,}')
 MODERN = set('που στην στις στον στο για ειναι εχει θα να δεν μια ενα απο μπορει τους'.split())
 ANCIENT = set('γαρ ουν δε τε ουκ ην αυτω εστιν εστι εις'.split())
 # Several distinct markers are needed: spelling alone cannot date a book.
 HISTORICAL = {
+    'ita_old': set('havere haveva havevano havendo havuto havrà huomo huomini hoggi hora anco imperocchè'.split()),
+    'spa_old': set('dixo dixeron fizo fazer fecho agora mesmo dichosso assí assi ansí deste aqueste qual estava'.split()),
     'enm': set('whan thilke hir hem swich hadde ihesus shal wol wole seyde seith whiche wolde '
                'sholde shulden ben nat han yow youre knyght certeyn bifore'.split()),
     'frm': set('cil cilz cist icelui icellui icelle iceluy celuy ceulx dudit cestuy avoit estoit estoient '
                'estre avoient estois faict faictes roy nostre vostre moy luy feust moult mesme'.split()),
 }
 DISTINCT = {l: s - set().union(*(v for k, v in FW.items() if k != l)) for l, s in FW.items()}
+DISTINCT['por'] -= set('as no do se com na mas'.split())
+
+
+def script_evidence(words, candidates, baseline):
+    """Require a coherent, confident majority, not a few lookalike letters."""
+    forms = collections.defaultdict(list)
+    for text, confidence, *_ in words:
+        if confidence < 65:
+            continue
+        letters = ''.join(c for c in unicodedata.normalize('NFKD', text) if c.isalpha())
+        for code in candidates:
+            if SCRIPTS[code][1].fullmatch(letters):
+                forms[code].append((letters, confidence))
+                break
+    for code, matches in forms.items():
+        if len(matches) >= max(3, 0.55 * len(words)) and len({w for w, _ in matches}) >= 2:
+            score = st.mean(c for _, c in matches)
+            if score >= max(75, baseline + 5):
+                return code, len(matches), score
+    return None
 
 
 def greek_words(words):
@@ -161,6 +192,10 @@ def sample(p):
     german = german_lines(line for _, block in pg for line in block)
     vocabulary = set(P)
     counts = {l: sum(x in s for x in P) for l, s in FW.items()}
+    # Shared words such as "as", "do" and "no" cannot distinguish Portuguese.
+    for code in ('nld', 'por'):
+        if len(vocabulary & DISTINCT[code]) < 2:
+            counts[code] = 0
     if counts['eng'] or counts['ita']:
         counts['lat'] -= sum(
             a == 'in' or a == 'et' and b == 'al' or a == 'ad' and b.isdigit()
@@ -197,6 +232,24 @@ def sample(p):
         two=bool(two(m)),
         missed=missed(size(g, 4), scale(pg, t, g, a), 400),
     )
+    # Only retry uncertain samples. OSD alone can label Armenian as Latin
+    # and Syriac as Devanagari; compare the actual OCR instead.
+    extra = [code for code in SCRIPTS if code in installed]
+    unidentified = not (r['distinct'] or r['historic'] or r['latin_passage']) and (
+        max(counts.values()) < max(3, len(W) * 0.08)
+    )
+    if extra and not hebrew and greek < 3 and not german and (lang in extra or r['conf'] < 70 or unidentified):
+        evidence = script_evidence(W, extra, 0) if lang in extra else None
+        if not evidence and lang != '+'.join(extra):
+            pipeline.cool(pipeline.O.maxtemp)
+            retry = [w for _, line in tess(a, '+'.join(extra), 3, 300) for w in line]
+            evidence = script_evidence(retry, extra, r['conf'])
+        if evidence:
+            code, count, score = evidence
+            r.update(script=code, script_words=count, conf=score, words=max(count, r['words']),
+                     lang=dict.fromkeys(FW, 0), distinct=[], historic=[], latin_passage=False,
+                     hebrew_hint=False, greek=0, poly=0, modern=0, ancient=0)
+            return r
     if W and (r['conf'] < 65 or german) and 'frk' in installed and not hebrew and lang != 'frk':
         alternative = tess(a, 'frk', 3, 300)
         F = [w for _, l in alternative for w in l]
@@ -276,7 +329,7 @@ def decide(R, compare=False, model=False, *, installed=None):
     T = [
         r for r in R
         if r['words'] > 40 or hebrew_count(r) >= 3 or r.get('greek', 0) >= 3
-        or r.get('latin_passage') or r.get('fraktur') or r.get('historic') or r.get('distinct')
+        or r.get('latin_passage') or r.get('fraktur') or r.get('historic') or r.get('distinct') or r.get('script')
     ]
     why = {}
     notes = []
@@ -372,7 +425,7 @@ def decide(R, compare=False, model=False, *, installed=None):
         or l in distinct and x >= 0.05 * tot
     ]
     latin = L['lat'] - sum(r.get('shared_in', 0) for r in T)
-    latin_note = 'eng' in langs and latin >= 0.02 * W and not set(langs) & {'fra', 'ita', 'spa'}
+    latin_note = 'eng' in langs and latin >= 0.02 * W and not set(langs) & {'fra', 'ita', 'spa', 'nld', 'por'}
     if 'lat' not in langs and (latin_note or any(r.get('latin_passage') for r in T)):
         langs.append('lat')
     for base, special in [('eng', 'enm'), ('fra', 'frm'), ('deu', 'frk')]:
@@ -386,6 +439,16 @@ def decide(R, compare=False, model=False, *, installed=None):
             notes.append('The Fraktur reader improved the German text on ' + of(len(frk)) + '.')
         else:
             notes.append('Historical spelling suggests ' + LNAME[special] + '. Check the language against the print.')
+    for base, variant in [('ita', 'ita_old'), ('spa', 'spa_old')]:
+        if base in langs and any(variant in r.get('historic', []) for r in T):
+            notes.append('Several older spellings occur. Check the print before selecting ' + LNAME[variant] + '.')
+    scripts = collections.Counter()
+    for r in T:
+        if r.get('script'):
+            scripts[r['script']] += r['script_words']
+    for code, count in scripts.most_common():
+        langs.insert(0 if count > W / 2 else len(langs), code)
+        notes.append(f'{SCRIPTS[code][0]} script detected. Check that {LNAME[code]} is the right language.')
     g = sum(r['greek'] for r in T)
     if g >= max(3, 0.002 * W):
         po = sum(r['poly'] for r in T)
@@ -432,12 +495,12 @@ def decide(R, compare=False, model=False, *, installed=None):
         '',
     )
     put('compare', compare, 'You supplied another text.', 'No other text was supplied.')
-    latin_script = set(langs) - {'heb', 'grc', 'ell'}
+    latin_script = set(langs) - {'heb', 'grc', 'ell'} - SCRIPTS.keys()
     put(
         'doublecheck',
-        bool(latin_script) and (len(latin_script) == len(langs) or g + heb_count < 0.3 * W),
+        bool(latin_script) and (len(latin_script) == len(langs) or g + heb_count + sum(scripts.values()) < 0.3 * W),
         'Recommended for every scan in Latin letters.',
-        'Greek and Hebrew words cannot be checked.' if langs else 'Choose an installed language first.',
+        'Only words in Latin letters can be checked.' if langs else 'Choose an installed language first.',
     )
     put(
         'confirm',

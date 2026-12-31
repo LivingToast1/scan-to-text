@@ -16,6 +16,33 @@ def sample(**kwargs):
 
 
 class Selection(unittest.TestCase):
+    def test_script_retry_evidence(self):
+        for code, text in [('rus', 'на столе книга'), ('hye', 'Այս գրքում գրված'),
+                           ('ara', 'قَرَأَ التلاميذ في'), ('syr', 'ܒܪܫܝܬ ܚܕ ܐܠܗܐ')]:
+            words = [[word, 93] for word in text.split()]
+            self.assertEqual(auto.script_evidence(words, auto.SCRIPTS, 65), (code, 3, 93))
+            self.assertIsNone(auto.script_evidence(words[:1] * 5, auto.SCRIPTS, 50))
+            self.assertIsNone(auto.script_evidence(words, auto.SCRIPTS, 90))
+            self.assertIsNone(auto.script_evidence(words + [['text', 80]] * 4, auto.SCRIPTS, 60))
+            self.assertIsNone(auto.script_evidence([[w, 40] for w, _ in words], auto.SCRIPTS, 20))
+            page = sample(words=3, lang={}, script=code, script_words=3)
+            with patch.dict(auto.LNAME, {code: code}):
+                choice = auto.decide([page])
+                self.assertEqual(choice['langs'], [code])
+                self.assertNotIn('doublecheck', choice['tools'])
+                self.assertEqual(auto.decide([sample(), page])['langs'], ['eng', code])
+                self.assertTrue(auto.decide([page], installed=('eng',))['needs_language'])
+
+    def test_period_variants_are_review_only(self):
+        for code in ['ita', 'spa']:
+            variant = code + '_old'
+            with patch.dict(auto.LNAME, {variant: variant}):
+                page = sample(lang={code: 35}, historic=[variant])
+                result = auto.decide([page])
+                self.assertEqual(result['langs'], [code])
+                self.assertIn(variant, ' '.join(result['notes']))
+                self.assertNotIn(variant, ' '.join(auto.decide([dict(page, historic=[])])['notes']))
+
     def test_greek_accents_and_context(self):
         import unicodedata
 

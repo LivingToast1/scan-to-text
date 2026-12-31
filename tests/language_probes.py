@@ -1,7 +1,7 @@
 """Optional OCR probe: python -m tests.language_probes.
 
 Uses generated pages only. Requires DejaVu, MathJax Fraktur, Pillow with
-right-to-left support, and the application's twelve Tesseract models.
+right-to-left support, Noto Sans Syriac, and all twenty Tesseract models.
 """
 
 import time
@@ -39,6 +39,15 @@ CASES = [
     ('Hebrew', ['הספר החדש מונח על השולחן בבית של המורה בעיר הגדולה']*5, 'heb'),
     ('Italian prose', ['Le persone che lavorano nella città si incontrano ogni giorno in piazza.']*5, 'ita'),
     ('Latin caption', [E]*4 + ['Ad fontes.'], 'eng+lat'),
+    ('Dutch', ['Het boek van de kinderen ligt op de tafel en is voor het gezin.']*5, 'nld'),
+    ('Portuguese', ['As crianças estão na escola e não sabem que o livro é para elas.']*5, 'por'),
+    ('Russian', ['На столе лежит новая книга о природе и жизни людей в городе.']*5, 'rus'),
+    ('Armenian', ['Այս գրքում գրված են բազմաթիվ հետաքրքիր պատմություններ։']*5, 'hye'),
+    ('Arabic', ['قرأ التلاميذ في المدرسة قصة جميلة عن المدينة القديمة']*5, 'ara'),
+    ('Syriac', ['ܒܪܫܝܬ ܐܝܬܘܗܝ ܗܘܐ ܡܠܬܐ ܘܗܘ ܡܠܬܐ ܐܝܬܘܗܝ ܗܘܐ ܠܘܬ ܐܠܗܐ']*5, 'syr'),
+    # A single period spelling should not force an early model.
+    ('Old Italian', ['Il libro che egli haveva nella casa della madre era assai bello.']*5, 'ita'),
+    ('Old Spanish', ['El libro de los niños que estava en la casa y en la calle.']*5, 'spa'),
 ]
 
 
@@ -46,7 +55,9 @@ def render(name, lines):
     im = Image.new('L', (1600, 82*len(lines)+90), 255)
     for j, line in enumerate(lines):
         fraktur = line == F and name.startswith('fraktur')
-        font = 'DejaVuSans.ttf' if name == 'Hebrew' else 'DejaVuSerif.ttf'
+        font = 'DejaVuSans.ttf' if name in ('Hebrew', 'Armenian', 'Arabic') else 'DejaVuSerif.ttf'
+        if name == 'Syriac':
+            font = 'NotoSansSyriac-Regular.ttf'
         if fraktur:
             font = '/usr/share/fonts/opentype/mathjax/MathJax_Fraktur-Regular.otf'
         ImageDraw.Draw(im).text((65, 25 + j*82), line, font=ImageFont.truetype(font, 45 if fraktur else 39), fill=0)
