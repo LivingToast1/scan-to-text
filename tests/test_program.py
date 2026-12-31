@@ -490,7 +490,19 @@ class Program(unittest.TestCase):
             n = P.PdfDocument.new()
             [n.new_page(300 + i, 500) for i in range(4)]
             n.save(d + '/a book.pdf')
+            n.close()
             s = Source(d + '/a book.pdf')
+            from scantotext.mobile import App
+            from scantotext.pipeline import Options
+
+            app = App()
+            app.src, app.r, app.opt = s, Result('a', [2, 3], [page, page]), Options()
+            root = pathlib.Path(d, 'perplexity')
+            bundle = pathlib.Path(app.perplexity({'dir': str(root), 'zip': True})[0])
+            self.assertEqual(bundle.parent.parent, root)
+            with zipfile.ZipFile(bundle) as check:
+                self.assertIsNone(check.testzip())
+                self.assertEqual(len(check.namelist()), 2)
             p = X.files(Result('a', [2, 3], [page, page], dict(review=[v])), s, True, d)
             self.assertEqual([os.path.basename(x)[7:] for x in p], ['scan.pdf', 'text.txt', 'doubtful words.tsv'])
             q = P.PdfDocument(p[0])

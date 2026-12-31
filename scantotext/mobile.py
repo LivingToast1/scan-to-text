@@ -460,7 +460,10 @@ class App:
             shutil.rmtree(a['dir'], ignore_errors=True)
             raise ScanError(w)
         if a.get('zip'):
-            z = os.path.join(a['dir'], os.path.basename(os.path.dirname(P[0])) + '.zip')
+            # The Android provider grants access to one named file in a child directory.
+            folder = os.path.join(a['dir'], 'archive')
+            os.makedirs(folder, exist_ok=True)
+            z = os.path.join(folder, os.path.basename(os.path.dirname(P[0])) + '.zip')
             X.packed(P, z)
             shutil.rmtree(os.path.dirname(P[0]))
             return [z]
