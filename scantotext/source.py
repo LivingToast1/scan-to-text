@@ -27,6 +27,7 @@ class Source:
             if not os.path.isfile(p):
                 raise ScanError(f'File not found: {p}')
         s.paths = paths
+        s.ordered = ordered
         s.password = password
         s.pdf = None
         s.kept = {}

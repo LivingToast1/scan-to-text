@@ -88,14 +88,14 @@ def proof(path, lines, lex, limit, progress, cancel, maxtemp):
         info['state'] = 'No candidates'
         return out, info
     try:
-        cool(maxtemp)
+        cool(maxtemp, cancel, lambda t: progress(info['checked'], len(items), t))
         progress(0, len(items), 'Checking doubtful words with Qwen3 locally')
         m = Reader(file, cancel, search=True)
         try:
             for start in range(0, len(items), 8):
                 if cancel and cancel.is_set():
                     raise Cancelled()
-                cool(maxtemp)
+                cool(maxtemp, cancel, lambda t: progress(info['checked'], len(items), t))
                 batch = items[start : start + 8]
                 out.update(suggest(m, lines, batch))
                 info.update(checked=start + len(batch), proposed=len(out))

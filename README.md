@@ -54,7 +54,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.6.5_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.6.6_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -66,7 +66,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.6.5-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.6.6-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
@@ -123,6 +123,14 @@ The files leave your device when you do this, and a long book can use a lot of P
     scan-to-text convert book.pdf --auto --with doublecheck --model MODELFOLDER --confirm-lines 60 --review open.tsv -o book.odt
     scan-to-text convert book.pdf --mode image --color-mode bw -o clean.pdf
     scan-to-text tools
+
+### Heat and interrupted scans
+
+Leave the app open and it will continue when the device cools. If it closes, reopen the same scan in the same version with the same settings. Keep photos in the same order. Completed OCR and image-only pages are saved before the progress counter advances. A page still being read and later checks may run again. The app does not launch itself after a reboot.
+
+Linux pauses at 77°C and waits for 70°C by default. Without a readable CPU sensor at startup, the OS handles heat. On Mac, serious or critical thermal pressure pauses work until pressure falls to fair or nominal. Android uses one page worker. It pauses at moderate pressure or a battery reading of 39°C and waits for normal pressure and at most 36°C on available sensors. Older Android versions use the battery reading. If cooling cannot be verified after a sensor error, reopen the scan after the sensor recovers. Checks occur between units of work, not inside every native operation.
+
+Recovery data can contain readable text or page images. Desktop files are under `~/.local/state/scan-to-text/resume`; Android uses private app storage excluded from backup. A successful ordinary text or searchable PDF export removes the saved OCR pages. A successful clean copy removes its saved images. Interrupted jobs retain their files. Delete unwanted recovery files only when the app is closed. Explicit work folders remain under your control.
 
 `--work FOLDER` lets you stop a long book and pick it up later. `--json` prints a report. `--mode image` makes the clean copy, as `.pdf` or as a `.zip` of pictures, and doesn't need Tesseract; `--color-mode` is `gray`, `color` or `bw`.
 

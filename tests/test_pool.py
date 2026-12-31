@@ -63,9 +63,9 @@ class Scheduling(unittest.TestCase):
 
     def test_thermal_pause(self):
         sensor = mock_open()
-        sensor.return_value.read.side_effect = ['78000', '77000']
+        sensor.return_value.read.side_effect = ['78000', '77000', '71000']
         with patch.object(p, '_sensor', return_value='cpu'), patch('builtins.open', sensor), patch.object(
             p.time, 'sleep'
         ) as pause:
             p.cool(78)
-            pause.assert_called_once_with(3)
+            self.assertEqual(pause.call_count, 2)

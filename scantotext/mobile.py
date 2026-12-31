@@ -409,7 +409,7 @@ class App:
             model=s.modeldir(),
             lines=a.get('lines', LINES),
             doubts=a.get('lines', LINES) or -1,
-            maxtemp=0,
+            maxtemp=77,
             lookup=bool(a.get('lookup')),
             book=a.get('book', ''),
         )
@@ -537,7 +537,7 @@ class App:
         P = parse_pages(a.get('pages', ''), s.src.n)
 
         def f():
-            e = save(s.src, s.cleanfile(), P, a['colour'], progress=s.tick, cancel=s.cancel, maxtemp=0, title=s.name)
+            e = save(s.src, s.cleanfile(), P, a['colour'], progress=s.tick, cancel=s.cancel, maxtemp=77, title=s.name)
             return dict(kind='clean', pages=len(P) - len(e), failed=sorted(e))
 
         return s._go('Starting', f)

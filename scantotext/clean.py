@@ -165,7 +165,7 @@ def save(
     progress=None,
     cancel=None,
     workers=0,
-    maxtemp=82,
+    maxtemp=77,
     title='',
 ):
     """-> {page: what went wrong}; an unreadable page is left out, and dst appears only when it is complete"""
@@ -174,20 +174,34 @@ def save(
     check(dst, colour, dpi, quality)
     progress = progress or (lambda d, n, t: None)
     P = list(pages) or list(range(1, src.n + 1))
-    tmp = tempfile.mkdtemp(prefix='stt')
+    from . import resume
+    target = 'pdf' if dst.lower().endswith('.pdf') else 'zip'
+    L.cool(maxtemp, cancel, lambda t: progress(0, len(P), t))
+    tmp = resume.folder(src, ['image', colour, straighten, dpi, quality, target, P])
+    suffix = ('.raw' if target == 'pdf' else '.png') if colour == 'bw' else '.jpg'
     part = dst + '~'
     err = {}
     pool = None
     try:
-        progress(0, len(P), 'Starting')
-        pool = L.Pool(src, L.Options(maxtemp=maxtemp), min(L.workers(workers), len(P)))
         got = {}
-        target = 'pdf' if dst.lower().endswith('.pdf') else 'zip'
-        jobs = [(p, colour, straighten, dpi, quality, tmp, target) for p in P]
+        for p in P:
+            saved = resume.load(tmp, p)
+            if saved:
+                try:
+                    if resume.digest(tmp / f'{p}{suffix}') == saved[1]:
+                        got[p] = saved[0]
+                except OSError:
+                    pass
+        progress(len(got), len(P), 'Starting')
+        pool = L.Pool(src, L.Options(maxtemp=maxtemp), min(L.workers(workers), len(P)))
+        pool.notify = lambda t: progress(len(got), len(P), t)
+        jobs = [(p, colour, straighten, dpi, quality, tmp, target) for p in P if p not in got]
         for p, q, e in pool.run(L.tidy, jobs, cancel):
             got[p] = q
             if e:
                 err[p] = e
+            else:
+                resume.store(tmp, p, [q, resume.digest(tmp / f'{p}{suffix}')])
             progress(len(got), len(P), f'Page {p} cleaned')
         pool = None
         if len(err) == len(P):
@@ -196,6 +210,7 @@ def save(
         with open(part, 'wb') as f:
             z = Pdf(f, title or src.name.replace('_', ' ')) if pdf else zipfile.ZipFile(f, 'w', zipfile.ZIP_STORED)
             for p in P:
+                L.cool(maxtemp, cancel, lambda t: progress(len(P), len(P), t))
                 if p in err:
                     continue
                 size, d, end, head = got[p]
@@ -207,6 +222,8 @@ def save(
                     z.write(n + end, f'page_{p:05}{end}')
             z.end() if pdf else z.close()
         os.replace(part, dst)
+        if not err:
+            shutil.rmtree(tmp, ignore_errors=True)
         return err
     except BaseException:
         if pool:
@@ -214,5 +231,3 @@ def save(
         if os.path.exists(part):
             os.remove(part)
         raise
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)

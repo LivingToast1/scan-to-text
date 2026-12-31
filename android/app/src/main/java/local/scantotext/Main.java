@@ -29,6 +29,26 @@ import java.util.concurrent.*;
 
 /** The window: one local page. All reading is done by the same Python code as on the desktop. */
 public class Main extends Activity {
+    private static volatile android.content.Context appContext;
+
+    /** Thermal pressure and battery temperature in tenths of a degree Celsius. */
+    public static int[] heatReadings() {
+        int state = -1, battery = -1;
+        android.content.Context c = appContext;
+        if (c == null) return new int[]{state, battery};
+        if (Build.VERSION.SDK_INT >= 29) {
+            state = -2; // Supported API unavailable: do not treat this as a cool device.
+            try {
+                android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
+                if (pm != null) state = pm.getCurrentThermalStatus();
+            } catch (RuntimeException ignored) {}
+        }
+        try {
+            Intent i = c.registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i != null) battery = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1);
+        } catch (RuntimeException ignored) {}
+        return new int[]{state, battery};
+    }
     static final int SCAN = 1, TEXT = 2, MODEL = 3, SAVE = 4, PHOTO = 5, ADD = 6;
     static PyObject py; // stays alive when the window is rebuilt
     static final ExecutorService pool = Executors.newCachedThreadPool();
@@ -41,6 +61,7 @@ public class Main extends Activity {
     @Override
     public void onCreate(Bundle b) {
         super.onCreate(b);
+        appContext = getApplicationContext();
         web = new WebView(this);
         setContentView(web);
         if (Build.VERSION.SDK_INT >= 30)
@@ -200,6 +221,8 @@ public class Main extends Activity {
         PyObject env = Python.getInstance().getModule("os").get("environ");
         String[][] E = {
             {"SCANTOTEXT_THREADS", "1"},
+            {"SCANTOTEXT_ANDROID", "1"},
+            {"SCANTOTEXT_RESUME", new File(getNoBackupFilesDir(), "resume").getPath()},
             {"SCANTOTEXT_HARFBUZZ", lib + "/libstthb.so"},
             {"SCANTOTEXT_TESSERACT", lib + "/libtesseractcli.so"},
             {"TESSDATA_PREFIX", td.getPath()},

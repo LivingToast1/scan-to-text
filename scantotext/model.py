@@ -277,7 +277,7 @@ def spread(X):
 
 
 def confirm(
-    src, r, langs, path, lines=60, guard=True, progress=lambda d, n, t: None, cancel=None, maxtemp=82, doubts=-1
+    src, r, langs, path, lines=60, guard=True, progress=lambda d, n, t: None, cancel=None, maxtemp=77, doubts=-1
 ):
     """read lines with the model and compare. lines: size of the random sample, 0 for every line.
     doubts: how many lines with open questions are read besides the sample, the least certain first; -1 for all of them.
@@ -327,6 +327,7 @@ def confirm(
             extra = list(dict.fromkeys(i for i in priority + ask if i not in S))
             todo = sorted(S | set(extra if doubts < 0 else extra[:doubts]))
             progress(0, len(todo), 'Reading the scan independently')
+        cool(maxtemp, cancel, lambda t: progress(0, len(todo), t))
         m = Reader(path, cancel)
     except Cancelled:
         r.notes['model'] = dict(
@@ -364,7 +365,7 @@ def confirm(
             if min(c.shape) < 12 or c.shape[0] > 260:
                 skipped += 1
                 continue
-            cool(maxtemp)
+            cool(maxtemp, cancel, lambda t: progress(n, len(todo), t))
             T = [w[0] for w in l]
             D, ok, ia = K.align(T, K.tidy(m.read(smaller(c))))
             ia = [x for x in ia if not K.OTHER.search(T[x])]

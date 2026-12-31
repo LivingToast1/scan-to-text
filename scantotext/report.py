@@ -121,7 +121,20 @@ def save(r, src, o, dst):
 
     suffix = os.path.splitext(dst)[1].lower()
     if suffix not in ('.md', '.zip'):
-        return export(r, dst, 'hyphens' in o.tools, src.paths)
+        result = export(r, dst, 'hyphens' in o.tools, src.paths)
+        cache = getattr(r, '_resume_dir', None)
+        if cache:
+            for page in r.numbers:
+                try:
+                    (cache / str(page)).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            try:
+                cache.rmdir()
+            except OSError:
+                pass
+            del r._resume_dir
+        return result
     if os.path.exists(dst) and any(os.path.samefile(dst, p) for p in src.paths):
         raise ValueError('The scan itself cannot be overwritten.')
     with tempfile.TemporaryDirectory() as d:

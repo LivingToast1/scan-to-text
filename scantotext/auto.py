@@ -318,6 +318,7 @@ def choose(
     options = Options(langs=installed, maxtemp=maxtemp)
     pool = Pool(src, options, min(workers(worker_limit), len(Q)))
     R = []
+    pool.notify = lambda t: progress(len(R), len(Q), t)
     for r in pool.run(sample, Q, cancel):
         R.append(r)
         progress(len(R), len(Q), 'Looking at sample pages')

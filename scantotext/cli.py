@@ -25,7 +25,7 @@ def main(argv=None):
         p.add_argument('--quiet', action='store_true')
         p.add_argument('--password')
         p.add_argument('--workers', type=int, default=0)
-        p.add_argument('--max-temp', type=int, default=82, help='pause above this processor temperature, 0 for never')
+        p.add_argument('--max-temp', type=int, default=77, help='pause above this processor temperature, 0 disables Linux CPU polling')
 
     c = s.add_parser('convert', help='convert a scan')
     common(c)
@@ -114,7 +114,7 @@ def main(argv=None):
 
     def prog(d, n, x):
         q = int(20 * d / max(1, n))
-        if q != last[0] or d == n:
+        if q != last[0] or d == n or x.startswith(('Cooling', 'Cooled')):
             last[0] = q
             say(f'{d}/{n} {x}')
 

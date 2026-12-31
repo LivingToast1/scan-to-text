@@ -1,14 +1,16 @@
 """Conversion: every page is read in a separate process, then the whole text is cleaned and compared."""
 
-import glob, hashlib, json, multiprocessing as mp, os, re, subprocess, time
+import glob, json, multiprocessing as mp, os, re, subprocess, time, threading
 from concurrent.futures import wait, FIRST_COMPLETED
 from dataclasses import dataclass, field
 from itertools import islice
 import numpy as np
 from PIL import Image
-from . import __version__
 from .source import Source, ScanError
 from .tools import BY
+from . import thermal, resume
+
+_local = threading.local()
 
 S = None
 O = None
@@ -28,7 +30,7 @@ class Options:
     model: str = ''  # folder of a local reading model
     lines: int = 60  # lines the model reads as a sample; 0 = all
     doubts: int = -1  # doubtful lines it reads besides the sample, worst first; -1 = all
-    maxtemp: int = 82  # pause above this processor temperature in degrees C; 0 = never
+    maxtemp: int = 77  # CPU degrees C on Linux; Android and Mac use native signals
     force_ocr: bool = False
     lookup: bool = False
     book: str = ''
@@ -87,27 +89,26 @@ def _sensor():
             pass
 
 
-def cool(limit):
-    f = _sensor() if limit else None
-    for _ in range(200):
+    for zone in sorted(glob.glob('/sys/class/thermal/thermal_zone*')):
         try:
-            if not f:
-                return
-            with open(f) as t:
-                if int(t.read()) < limit * 1000:
-                    return
-        except (OSError, ValueError):
-            return
-        time.sleep(3)
+            with open(zone + '/type') as f:
+                if f.read().strip().lower() in ('cpu-thermal', 'cpu_thermal', 'x86_pkg_temp', 'soc-thermal'):
+                    return zone + '/temp'
+        except OSError:
+            pass
 
 
-def _init(paths, password, o):
+def cool(limit, cancel=None, notify=None):
+    thermal.wait(limit, _sensor, cancel or getattr(_local, 'cancel', None), notify, time.sleep)
+
+
+def _init(paths, password, o, ordered=False):
     global S, O
     try:
         os.nice(5)
     except OSError:
         pass
-    S = Source(paths, password)
+    S = Source(paths, password, ordered=ordered)
     O = o
 
 
@@ -289,6 +290,8 @@ def one(p):
             if f:
                 note['letters'] = f
         return p, json.loads(json.dumps(pg, default=float, ensure_ascii=False)), note, None
+    except (thermal.ThermalError, Cancelled):
+        raise
     except Exception as e:
         return p, [], {}, f'{type(e).__name__}: {e}'
 
@@ -306,7 +309,11 @@ def tidy(a):
             if b is not None:
                 with open(os.path.join(d, f'{p}{x}'), 'wb') as f:
                     f.write(b)
+                    f.flush()
+                    os.fsync(f.fileno())
         return p, (im.size, z, end, head), None
+    except (thermal.ThermalError, Cancelled):
+        raise
     except Exception as e:
         return p, None, f'{type(e).__name__}: {e}'
 
@@ -324,6 +331,8 @@ def again(a):
             m = flyers.dark(g)
             g = g if m is None else flyers.flip(g, m)
         return p, recheck.page(pg, g, langs, guard), None
+    except (thermal.ThermalError, Cancelled):
+        raise
     except Exception as e:
         return p, [], f'{type(e).__name__}: {e}'
 
@@ -354,6 +363,7 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
     progress(0, len(items), 'Double-checking')
     if items:
         pool = Pool(src, o, min(workers(o.workers), len(items)))
+        pool.notify = lambda t: progress(done, len(items), t)
         try:
             for p, F, e in pool.run(again, items, cancel):
                 done += 1
@@ -380,6 +390,8 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
 
 
 def workers(n=0):
+    if thermal.android():
+        return 1
     if n:
         return n
     try:
@@ -389,11 +401,24 @@ def workers(n=0):
     return max(1, min(available - 1, 12))
 
 
+def _thread_job(fn, item, stop):
+    _local.cancel = stop
+    try:
+        return fn(item)
+    finally:
+        del _local.cancel
+
+
 class Pool:
     """worker processes; stop() ends them at once. Android has no such processes: there threads start the reading engine."""
 
     def __init__(s, src, o, n):
         s.window = 2 * n
+        s.limit = getattr(o, 'maxtemp', 0)
+        s.notify = None
+        s.stop_event = threading.Event() if os.environ.get('SCANTOTEXT_THREADS') else None
+        if thermal.android():
+            s.window = n = 1
         if os.environ.get('SCANTOTEXT_THREADS'):
             global S, O
             from concurrent.futures import ThreadPoolExecutor
@@ -405,7 +430,8 @@ class Pool:
         from concurrent.futures import ProcessPoolExecutor
 
         s.x = ProcessPoolExecutor(
-            n, mp_context=mp.get_context('spawn'), initializer=_init, initargs=(src.paths, src.password, o)
+            n, mp_context=mp.get_context('spawn'), initializer=_init,
+            initargs=(src.paths, src.password, o, getattr(src, 'ordered', False))
         )
 
     def run(s, fn, items, cancel=None):
@@ -416,7 +442,11 @@ class Pool:
             while True:
                 if cancel and cancel.is_set():
                     raise Cancelled()
-                pending.update(s.x.submit(fn, i) for i in islice(items, s.window - len(pending)))
+                if len(pending) < s.window:
+                    if not pending:
+                        thermal.wait(s.limit, _sensor, cancel, s.notify)
+                    for i in islice(items, s.window - len(pending)):
+                        pending.add(s.x.submit(_thread_job, fn, i, s.stop_event) if s.stop_event else s.x.submit(fn, i))
                 if not pending:
                     break
                 done, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
@@ -431,23 +461,16 @@ class Pool:
         if s.x is None:
             return
         P = list((getattr(s.x, '_processes', None) or {}).values())
-        s.x.shutdown(wait=False, cancel_futures=True)
+        if s.stop_event:
+            s.stop_event.set()
+        s.x.shutdown(wait=bool(s.stop_event), cancel_futures=True)
         s.x = None
         for p in P:
             p.terminate()
 
 
 def key(src, o):
-    h = hashlib.sha256()
-    h.update(
-        json.dumps(
-            [__version__]
-            + [[os.path.basename(p), os.path.getsize(p), os.stat(p).st_mtime_ns] for p in src.paths]
-            + [o.force_ocr]
-            + [sorted(t for t in o.tools if t not in ('doublecheck', 'confirm')), list(o.langs)]
-        ).encode()
-    )
-    return h.hexdigest()[:16]
+    return resume.identity(src, ['ocr', o.force_ocr, sorted(o.tools), list(o.langs)])[:32]
 
 
 def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=None, ready=None):
@@ -468,7 +491,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
                 label = src.pdf.get_metadata_value('Title')
             except Exception:
                 pass
-        cool(o.maxtemp)
+        cool(o.maxtemp, cancel, lambda t: progress(0, len(P), t))
         query, reader = tool_query(label or src.name, o.model, cancel)
         if cancel and cancel.is_set():
             raise Cancelled()
@@ -484,30 +507,46 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
             raise Cancelled()
     G = {}
     f = None
+    cache = None
+    cool(o.maxtemp, cancel, lambda t: progress(0, len(P), t))
+    if not work and getattr(src, 'paths', None):
+        cache = resume.folder(src, ['ocr', o.force_ocr, sorted(o.tools), list(o.langs)])
+        for p in P:
+            r = resume.load(cache, p)
+            if isinstance(r, list) and len(r) == 4 and r[0] == p and not r[3]:
+                G[p] = r[1:]
     if work:
         os.makedirs(work, exist_ok=True)
         f = os.path.join(work, key(src, o) + '.jsonl')
         if os.path.exists(f):
-            with open(f, encoding='utf8') as log:
+            with open(f, 'rb+') as log:
                 for l in log:
+                    if not l.endswith(b'\n'):
+                        log.truncate(log.tell() - len(l))
+                        break
                     try:
                         r = json.loads(l)
                     except ValueError:
                         continue
-                    if r[0] in P and not r[3]:
+                    if (isinstance(r, list) and len(r) == 4 and r[0] in P and not r[3]
+                            and isinstance(r[1], list) and isinstance(r[2], dict)):
                         G[r[0]] = r[1:]
     todo = [p for p in P if p not in G]
     progress(len(G), len(P), 'Starting')
     if todo:
         log = open(f, 'a', encoding='utf8') if f else None
         pool = Pool(src, o, min(workers(o.workers), len(todo)))
+        pool.notify = lambda t: progress(len(G), len(P), t)
         try:
             for r in pool.run(one, todo, cancel):
                 G[r[0]] = r[1:]
-                progress(len(G), len(P), f'Page {r[0]} read')
+                if cache and not r[3]:
+                    resume.store(cache, r[0], r)
                 if log:
                     log.write(json.dumps(r, ensure_ascii=False) + '\n')
                     log.flush()
+                    os.fsync(log.fileno())
+                progress(len(G), len(P), f'Page {r[0]} read')
         except BaseException:
             pool.stop()
             raise
@@ -516,6 +555,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
                 log.close()
     if cancel and cancel.is_set():
         raise Cancelled()
+    cool(o.maxtemp, cancel, lambda t: progress(len(P), len(P), t))
     pages = [[(a, [(tuple(k), l) for k, l in L]) for a, L in G[p][0]] for p in P]
     notes = {p: G[p][1] for p in P if G[p][1]}
     err = {p: G[p][2] for p in P if G[p][2]}
@@ -546,6 +586,8 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     )
     title = ' '.join(o.book.split()) if o.lookup and o.book.strip() else src.name.replace('_', ' ')
     r = Result(title, P, pages, n, err)
+    if cache and not err:
+        r._resume_dir = cache
     if ready:
         ready(r)
     if 'doublecheck' in o.tools and recheck(src, r, o, progress, cancel)['stopped']:
