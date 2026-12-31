@@ -4,6 +4,9 @@ import csv, gzip, http.client, io, re, time, os, json
 
 HOST = 'www.gutenberg.org'
 ROOT = '/cache/epub/'
+TITLE_STOP = frozenset('the of and a in'.split())
+QUERY_STOP = TITLE_STOP.union(('pdf', 'scan', 'ocr', 'text'))
+CATALOGUE_LIMIT = 48_000_000
 
 
 def download(path, limit, cancel):
@@ -31,25 +34,35 @@ def words(s):
     return re.findall(r'[^\W_]+', s.casefold())
 
 
+def _catalogue_rows(data):
+    # A single read(limit + 1) can allocate the full limit even for small feeds.
+    raw = io.BytesIO()
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as z:
+        while chunk := z.read(min(65536, CATALOGUE_LIMIT + 1 - raw.tell())):
+            if raw.tell() + len(chunk) > CATALOGUE_LIMIT:
+                raise ValueError('Catalogue too large')
+            raw.write(chunk)
+    raw.seek(0)
+    # Decode incrementally, retaining StringIO's original newline behavior.
+    with io.TextIOWrapper(raw, encoding='utf-8-sig', newline='\n') as stream:
+        yield from csv.DictReader(stream)
+
+
 def candidates(query, data, label=''):
     from .libraries import volume
 
     requested = volume(label or query)
-    terms = set(words(query)) - set('pdf scan ocr text the of and a in'.split())
+    terms = set(words(query)) - QUERY_STOP
     if not terms:
         return []
-    with gzip.GzipFile(fileobj=io.BytesIO(data)) as z:
-        raw = z.read(48_000_001)
-    if len(raw) > 48_000_000:
-        raise ValueError('Catalogue too large')
     hits = []
-    for row in csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))):
+    for row in _catalogue_rows(data):
         num = row['Text#']
         if row['Type'] != 'Text' or not re.fullmatch('[0-9]{1,7}', num):
             continue
         if requested and volume(row['Title']) != requested:
             continue
-        title = set(words(row['Title'])) - set('the of and a in'.split())
+        title = set(words(row['Title'])) - TITLE_STOP
         common = title & terms
         if not common or (len(common) < 2 and not (title <= terms and max(map(len, common)) >= 6)):
             continue
@@ -151,18 +164,27 @@ def matched(books, pages):
             break
     if len(sample) < 96:
         return ''
+    required = max(6, min(48, len(sample) // 8) // 2)
+    phrases = [
+        (3 * i // len(sample), ' ' + ' '.join(sample[i : i + 8]) + ' ')
+        for i in range(0, len(sample) - 7, max(8, len(sample) // 48))
+    ]
     for url, body in books.items():
         text = ' ' + ' '.join(words(body)) + ' '
         last = -1
         seen = set()
         zones = set()
-        for i in range(0, len(sample) - 7, max(8, len(sample) // 48)):
-            phrase = ' ' + ' '.join(sample[i : i + 8]) + ' '
+        for zone, phrase in phrases:
+            # Windows advance in scan order. A missed zone cannot be recovered.
+            if zone > len(zones):
+                break
+            if phrase in seen:
+                continue
             pos = text.find(phrase, last + 1)
-            if pos >= 0 and phrase not in seen:
+            if pos >= 0:
                 seen.add(phrase)
-                zones.add(3 * i // len(sample))
+                zones.add(zone)
                 last = pos
-        if len(zones) == 3 and len(seen) >= max(6, min(48, len(sample) // 8) // 2):
-            return url
+                if len(zones) == 3 and len(seen) >= required:
+                    return url
     return ''
