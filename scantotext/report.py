@@ -16,6 +16,28 @@ def ranges(numbers):
     return ', '.join(str(a) if a == b else f'{a}-{b}' for a, b in groups) or 'None'
 
 
+def review_reasons(notes):
+    pages = notes.get('pages', {})
+    reasons = {'low_confidence': [], 'unread_lines': [], 'retake_single_page': []}
+    for p in sorted(notes.get('check', [])):
+        info = pages.get(p, pages.get(str(p), {}))
+        low = info.get('low_confidence')
+        if low:
+            reasons['low_confidence'].append(p)
+            if info.get('retake_single_page'):
+                reasons['retake_single_page'].append(p)
+        if not low or info.get('unread_lines'):
+            reasons['unread_lines'].append(p)
+    return reasons
+
+
+def warnings_for(notes):
+    labels = {'low_confidence': 'Low OCR confidence. Compare with the scan',
+              'unread_lines': 'Check for missed lines',
+              'retake_single_page': 'Two pages may be visible. Retake one page at a time'}
+    return [labels[key] + ': ' + ranges(pages) for key, pages in review_reasons(notes).items() if pages]
+
+
 def status(notes, key):
     item = notes.get(key)
     if item is None:
@@ -69,7 +91,7 @@ def markdown(r, o):
             '',
             '- No text recognized: ' + ranges(empty),
             '- Failed: ' + ranges(sorted(r.errors)),
-            '- Check for missed lines: ' + ranges(n.get('check', [])),
+            *['- ' + message for message in warnings_for(n)],
             f'- Words awaiting review: {len(n.get("review",[]))}',
             '',
         ]

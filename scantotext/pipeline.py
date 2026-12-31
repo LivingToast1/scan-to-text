@@ -275,6 +275,9 @@ def one(p):
         inspect(g, pg, note, O.tools, lang)
         if unreliable(pg):
             note['low_confidence'] = True
+            photo = getattr(S, 'kept', {}).get(p)
+            if photo and photo[2].get('two'):
+                note['retake_single_page'] = True
         if g is not s:
             note['dark'] = True
         if 'letters' in O.tools and pg:

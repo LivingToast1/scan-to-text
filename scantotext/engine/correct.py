@@ -5,20 +5,36 @@ from .vocab import words
 from difflib import SequenceMatcher
 from collections import Counter, defaultdict
 
+from functools import lru_cache
+
 TOL = 0.08
-D = set(words('english'))
-D |= set(
-    'saith hath doth thou thee thy thine ye unto whoso wherefore shew shewed shewn sheweth hast didst dost wilt shalt wert art cometh goeth giveth maketh taketh knoweth sall zit quhilk quhen viz ibid ver vol hom ps cor rom gal eph tim tit heb pet matt chap lib cap'.split()
-)
-IT = set()
-FW = set()  # words of the other languages
-for l, n in (('lat', 90000), ('deu', 89000), ('fra', 60000), ('ita', 60000), ('grc', 125000)):
-    for w in words(l)[:n]:
-        if len(w) > 2:
-            (IT if l in ('ita', 'fra') else FW).add(w)
-IT -= FW
-FW |= IT  # words found only in the Italian/French lists are weak evidence
-FW -= {'hie', 'ilia', 'aud', 'ete', 'tbe', 'tlie', 'bim', 'tho', 'ihe'}
+
+
+@lru_cache(None)
+def english():
+    vocabulary = set(words('english'))
+    vocabulary.update(
+        'saith hath doth thou thee thy thine ye unto whoso wherefore shew shewed shewn sheweth hast didst dost wilt shalt wert art cometh goeth giveth maketh taketh knoweth sall zit quhilk quhen viz ibid ver vol hom ps cor rom gal eph tim tit heb pet matt chap lib cap'.split()
+    )
+    return vocabulary
+
+
+@lru_cache(None)
+def foreign():
+    vocabulary = set()
+    for lang, limit in (('lat', 90000), ('deu', 89000), ('fra', 60000), ('ita', 60000), ('grc', 125000)):
+        vocabulary.update(w for w in words(lang)[:limit] if len(w) > 2)
+    vocabulary.difference_update({'hie', 'ilia', 'aud', 'ete', 'tbe', 'tlie', 'bim', 'tho', 'ihe'})
+    return vocabulary
+
+
+def __getattr__(name):
+    # Keep the original set interface for callers importing the vocabulary directly.
+    if name == 'D':
+        return english()
+    if name == 'FW':
+        return foreign()
+    raise AttributeError(name)
 
 
 def fold(w):
@@ -38,13 +54,13 @@ SUF = ('eth', 'est', 'edst', 'ness', 'ed', 's', 'ing', 'ly')
 
 def inlex(w, vol=()):
     l = w.lower().replace('’', "'")
-    if l in D or l in vol or l in FW or isrom(w):
+    if l in english() or l in vol or l in foreign() or isrom(w):
         return True
     f = fold(w)
-    if f != l and (f in FW or f in D):
+    if f != l and (f in foreign() or f in english()):
         return True
     l = l.replace('æ', 'ae').replace('œ', 'oe')
-    if l.endswith("'s") and l[:-2] in D:
+    if l.endswith("'s") and l[:-2] in english():
         return True
     if '-' in l:
         return all(inlex(p, vol) for p in l.split('-') if p)
@@ -56,22 +72,22 @@ def inlex(w, vol=()):
             len(r) > 3
             and l.endswith(s)
             and (
-                r in D
-                or (r + 'e' in D and s in ('er', 'ers', 'ed', 'ing', 'able'))
-                or (r.endswith('i') and r[:-1] + 'y' in D)
+                r in english()
+                or (r + 'e' in english() and s in ('er', 'ers', 'ed', 'ing', 'able'))
+                or (r.endswith('i') and r[:-1] + 'y' in english())
             )
         ):
             return True
     for q in ('un', 'in', 're', 'pre', 'over', 'fore', 'mis'):
-        if l.startswith(q) and len(l) - len(q) > 4 and l[len(q) :] in D:
+        if l.startswith(q) and len(l) - len(q) > 4 and l[len(q) :] in english():
             return True
-    if l.endswith(('ieth', 'iest')) and l[:-4] + 'y' in D:
+    if l.endswith(('ieth', 'iest')) and l[:-4] + 'y' in english():
         return True
     for s in ('eth', 'est', 'edst'):
         if l.endswith(s) and (
-            l[: -len(s)] in D
-            or l[: -len(s)] + 'e' in D
-            or (len(l) > len(s) + 3 and l[-len(s) - 1] == l[-len(s) - 2] and l[: -len(s) - 1] in D)
+            l[: -len(s)] in english()
+            or l[: -len(s)] + 'e' in english()
+            or (len(l) > len(s) + 3 and l[-len(s) - 1] == l[-len(s) - 2] and l[: -len(s) - 1] in english())
         ):
             return True
     return False
@@ -188,7 +204,7 @@ def base(ch):
 
 def accents(w, c):
     """keep accents the OCR saw when the other copy's text has lost them"""
-    if c.lower() in D or ' ' in c:
+    if c.lower() in english() or ' ' in c:
         return c
     a, b, o = ''.join(map(base, w)), ''.join(map(base, c)), list(c)
     for i, j, n in SequenceMatcher(None, a.lower(), b.lower(), False).get_matching_blocks():
@@ -202,7 +218,7 @@ def accents(w, c):
 
 def tail(w):
     """could be the end of a longer word whose beginning was lost at a line break"""
-    return any(x.endswith(w) and len(x) - len(w) < 8 for x in D if len(x) > len(w) + 1)
+    return any(x.endswith(w) and len(x) - len(w) < 8 for x in english() if len(x) > len(w) + 1)
 
 
 def misfit(w, c, p, n, conf=0):
@@ -214,25 +230,25 @@ def misfit(w, c, p, n, conf=0):
         return True
     if a.replace('v', 'u') == b.replace('v', 'u') or a.endswith('ae') and not b.endswith(('ae', 'æ')):
         return True
-    if a.endswith('e') and b == a[:-1] + 'a' and a[:-1] + 'ae' in FW:
+    if a.endswith('e') and b == a[:-1] + 'a' and a[:-1] + 'ae' in foreign():
         return True
     if a.endswith('eth') and b.endswith('ed') or 'aunt' in fold(a) and 'aunt' not in b:
         return True
     if (
         c.islower()
         and ' ' not in c
-        and (b in D or b.endswith('s') and b[:-1] in D)
-        and b not in FW
-        and any(x in FW and x not in D and len(x) > 2 for x in (p, n))
+        and (b in english() or b.endswith('s') and b[:-1] in english())
+        and b not in foreign()
+        and any(x in foreign() and x not in english() and len(x) > 2 for x in (p, n))
     ):
         return True
     return len(c) > 1 and (
         a.startswith(b)
         and len(a) - len(b) > 1
-        and a[len(b) :] in D
+        and a[len(b) :] in english()
         or a.endswith(b)
         and len(a) - len(b) > 1
-        and a[: -len(b)] in D
+        and a[: -len(b)] in english()
     )
 
 
@@ -329,7 +345,7 @@ def correct(pages, wits, span=(0, 1)):
             (
                 (sum(c.get(x, 0) for c in wn), x)
                 for x in edits(w)
-                if (x in D or x in FW) and sum(c.get(x, 0) for c in wn) >= 5
+                if (x in english() or x in foreign()) and sum(c.get(x, 0) for c in wn) >= 5
             ),
             reverse=True,
         )
@@ -372,7 +388,7 @@ def correct(pages, wits, span=(0, 1)):
             and len(u[1]) == 1
             and w[-1] == 'e'
             and w.islower()
-            and w[:-1] + 'ae' in FW
+            and w[:-1] + 'ae' in foreign()
             # A Latin inflection is not evidence against an English word like
             # "sepulture" read clearly in an English sentence.
             and not (
@@ -380,7 +396,7 @@ def correct(pages, wits, span=(0, 1)):
                 and (U[i - 1][0].lower() in ENGLISH_CUES or U[i + 1][0].lower() in ENGLISH_CUES)
                 and w in words('english2')
             )
-            and not any(x in D for _, x in near(w))
+            and not any(x in english() for _, x in near(w))
             and not (u[4] and tail(w))
         ):
             c = w[:-1] + 'æ'
@@ -407,7 +423,7 @@ def correct(pages, wits, span=(0, 1)):
                     if c == w:
                         same = True
                         break
-                    if w.lower() in FW and w.lower().replace('s', 'f') == c.lower().replace('s', 'f'):
+                    if w.lower() in foreign() and w.lower().replace('s', 'f') == c.lower().replace('s', 'f'):
                         same = True
                         break  # long s read as f in the other copy
                     if (
@@ -487,8 +503,8 @@ def correct(pages, wits, span=(0, 1)):
                             if w[0].isupper() and not (a.lower() in FN or b in FN and b != 'i'):
                                 continue  # a possible name (Oldcastle)
                             if (
-                                a.lower() in D
-                                and b.lower() in D
+                                a.lower() in english()
+                                and b.lower() in english()
                                 and d.get((p, b.lower()))
                                 and any(
                                     T[j] == a and abs(j / len(T) - (span[0] + (span[1] - span[0]) * i / N)) < TOL
@@ -530,7 +546,7 @@ def correct(pages, wits, span=(0, 1)):
                         cand = [
                             z
                             for z in cand
-                            if all(x.lower() in D and (len(x) > 1 or x.lower() in 'aio') for x in z[1].split())
+                            if all(x.lower() in english() and (len(x) > 1 or x.lower() in 'aio') for x in z[1].split())
                         ]
                         if cand:
                             votes[max(cand)[1]] += 1
@@ -605,8 +621,8 @@ def correct(pages, wits, span=(0, 1)):
             and not isrom(w)
             and strong.most_common(1)[0][0].lower() not in BAD
             and fold(strong.most_common(1)[0][0]) != fold(w)
-            and u[3] < (85 if w.lower() in D else 94)
-            and (w.lower() in D or len(strong.most_common(1)[0][0]) == len(w))
+            and u[3] < (85 if w.lower() in english() else 94)
+            and (w.lower() in english() or len(strong.most_common(1)[0][0]) == len(w))
             and len(u[1]) == 1
             and len(w) > 1
             and strong

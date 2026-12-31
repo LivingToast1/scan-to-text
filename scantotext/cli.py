@@ -2,6 +2,7 @@
 
 import argparse, json, os, sys, threading
 from . import __version__
+from .report import review_reasons, warnings_for
 from .tools import TOOLS, LANGS, DEFAULT, BY, LEVELS, paced
 
 
@@ -235,6 +236,7 @@ def main(argv=None):
             verified_pdf_text=r.notes.get('layer_verified', []),
             pdf_warnings=r.notes.get('pdf_warnings', []),
             pages_to_check=r.notes['check'],
+            review_reasons=review_reasons(r.notes),
             failed=r.errors,
             comparison={k: v for k, v in r.notes['stats'].items() if k in ('fixed', 'texts_used', 'texts_unused')},
             double_check=r.notes.get('recheck'),
@@ -259,8 +261,8 @@ def main(argv=None):
                 print(sentence(mo))
             if rv:
                 print(f'{len(rv)} words are still open' + ('.' if o.review else '; --review FILE lists them.'))
-            if r.notes['check']:
-                print('Some print may still be missing on pages ' + ', '.join(map(str, r.notes['check'])))
+            for message in warnings_for(r.notes):
+                print(message)
             for p, e in r.errors.items():
                 print(f'Page {p} failed: {e}')
         return 1 if r.errors else 0

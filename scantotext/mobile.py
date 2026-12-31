@@ -431,6 +431,7 @@ class App:
 
     def summary(s):
         from .model import sentence
+        from .report import warnings_for
 
         n = s.r.notes
         return dict(
@@ -443,6 +444,7 @@ class App:
             fixed=len(n.get('recheck', {}).get('fixed', ())),
             review=len(n.get('review', [])),
             check=n['check'],
+            review_messages=warnings_for(n),
             failed=sorted(s.r.errors),
             model=sentence(n['model']) if n.get('model') else '',
             partial=bool(n.get('model', {}).get('stopped')),

@@ -1062,7 +1062,7 @@
             (e.partial ? '' : ' This is agreement between two readings. Either of them can be wrong.');
         if (e.failed.length) t += '\n\nThese pages could not be read: ' + e.failed.join(', ') + '.';
         if (e.check.length)
-          t += '\n\nSome print may be missing on page' + (e.check.length > 1 ? 's ' : ' ') + e.check.join(', ') + '.';
+          t += '\n\n' + (e.review_messages || ['Check pages: ' + e.check.join(', ')]).join('\n');
         if (e.review) t += `\n\nWords open for review: ${e.review}.`;
         host.finished('Scan to Text has finished', t.split('\n')[0]);
         say(

@@ -1,5 +1,9 @@
 # Scan to Text
 
+If a page has low OCR confidence, compare the text with the scan before relying on it. A missed-line warning is separate: the reader can find all the lines and still misread their words.
+
+For library workflows, `engine.recovery.restore_words` is an offline helper for reconciling two readings of the same page against independent texts. The standalone converter does not automatically replace clipped words with this helper. Its caller must check that the texts come from different sources and preserve any script warnings.
+
 Turns scanned books into text you can search and copy. It saves a PDF, an ODT or a plain text file, and the scan itself is never changed. Everything is read on your own computer or phone. Nothing gets uploaded unless you choose to have Perplexity check it (see below).
 
 It was made for old theology books, which tend to have small type in two columns, margin notes, and Latin or Greek in the middle of an English sentence. Modern books are a lot easier.
@@ -50,7 +54,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.6.4_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.6.5_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -62,7 +66,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.6.4-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.6.5-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

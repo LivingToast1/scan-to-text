@@ -132,6 +132,7 @@ def cols(a, l, dpi, old=(), strict=False):
     x = int(0.06 * (X1 - X0))
     x += int(np.argmax(e[x : int(0.3 * (X1 - X0))]))
     rs_, rx, RU = rule(J, X0, X1, K)
+    tracked = positions = None
     if rs_ >= .12:
         tracked, positions = trace_rule(J, rx, K)
         if tracked.mean() > .50:
@@ -168,7 +169,7 @@ def cols(a, l, dpi, old=(), strict=False):
             if v - u >= 100 * K:
                 full = np.where(J[v : v + int(45 * K)].sum(1) > 0)[0]
                 q[max(0, u - int(6 * K)) : min(len(J), v + (int(full[-1]) + 3 if len(full) else 0))] = 1
-        if tracked.sum() >= max(.35 * len(J), .80 * q.sum()) and (
+        if tracked is not None and tracked.sum() >= max(.35 * len(J), .80 * q.sum()) and (
             len(runs(tracked)) == 1 or tracked.sum() >= q.sum() - 60*K
         ):
             q, trace = tracked, positions

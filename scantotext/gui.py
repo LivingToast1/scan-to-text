@@ -856,12 +856,8 @@ class Window(Adw.ApplicationWindow):
             if r.errors:
                 s.error('These pages could not be read: ' + ', '.join(map(str, r.errors)))
             if n['check']:
-                s.l_note.set_label(
-                    'Some print may be missing on page'
-                    + ('s ' if len(n['check']) > 1 else ' ')
-                    + ', '.join(map(str, n['check']))
-                    + '.'
-                )
+                from .report import warnings_for
+                s.l_note.set_label('\n'.join(warnings_for(n)))
                 s.l_note.set_visible(True)
             if n.get('recheck', {}).get('stopped'):
                 t += '. The double-check was stopped; the text is complete'
