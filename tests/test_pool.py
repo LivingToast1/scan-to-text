@@ -1,0 +1,71 @@
+import os, threading, unittest
+from types import SimpleNamespace
+from unittest.mock import patch, mock_open
+
+from scantotext import pipeline as p
+
+
+class Scheduling(unittest.TestCase):
+    def setUp(self):
+        for context in (patch.dict(os.environ, SCANTOTEXT_THREADS='1'), patch.object(p, 'S'), patch.object(p, 'O')):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def test_workers(self):
+        with patch.object(os, 'sched_getaffinity', create=True) as affinity:
+            for cpus, expected in [(1, 1), (4, 3), (64, 12)]:
+                affinity.return_value = set(range(cpus))
+                self.assertEqual(p.workers(), expected)
+            self.assertEqual(p.workers(6), 6)
+            affinity.side_effect = OSError
+            with patch.object(os, 'cpu_count', return_value=4):
+                self.assertEqual(p.workers(), 3)
+
+    def test_cancel_before_start_or_after_first_result(self):
+        for early in (True, False):
+            cancel = threading.Event()
+            pool = p.Pool(None, None, 1)
+            items = iter(range(100))
+            results = pool.run(int, items, cancel)
+            if not early:
+                next(results)
+            cancel.set()
+            with self.assertRaises(p.Cancelled):
+                list(results)
+            self.assertEqual(next(items), 0 if early else 2)
+            pool.stop()  # callers also stop on exception
+
+    def test_failure_stops_submissions(self):
+        items = iter(['bad', 'bad', '3'])
+        pool = p.Pool(None, None, 1)
+        with self.assertRaises(ValueError):
+            list(pool.run(int, items))
+        self.assertEqual(next(items), '3')
+        self.assertIsNone(pool.x)
+
+    def test_convert_preserves_requested_order(self):
+        release = threading.Event()
+
+        def read(page):
+            if page == 3:
+                self.assertTrue(release.wait(3))
+            return page, [(str(page), [])], {}, None
+
+        def progress(done, total, text):
+            if done == 1:
+                self.assertNotEqual(text, 'Page 3 read')
+                release.set()
+
+        options = p.Options(workers=2, pages=(3, 2, 1, 5, 4, 6))
+        with patch.object(p, 'check'), patch.object(p, 'one', read):
+            result = p.convert(SimpleNamespace(name='test'), options, progress)
+        self.assertEqual([int(page[0][0]) for page in result.pages], list(options.pages))
+
+    def test_thermal_pause(self):
+        sensor = mock_open()
+        sensor.return_value.read.side_effect = ['78000', '77000']
+        with patch.object(p, '_sensor', return_value='cpu'), patch('builtins.open', sensor), patch.object(
+            p.time, 'sleep'
+        ) as pause:
+            p.cool(78)
+            pause.assert_called_once_with(3)

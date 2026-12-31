@@ -3,6 +3,7 @@
 import glob, hashlib, json, multiprocessing as mp, os, re, subprocess, time
 from concurrent.futures import wait, FIRST_COMPLETED
 from dataclasses import dataclass, field
+from itertools import islice
 import numpy as np
 from PIL import Image
 from . import __version__
@@ -372,13 +373,20 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
 
 
 def workers(n=0):
-    return n or max(1, min((os.cpu_count() or 2) - 1, 12))
+    if n:
+        return n
+    try:
+        available = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        available = os.cpu_count() or 2
+    return max(1, min(available - 1, 12))
 
 
 class Pool:
     """worker processes; stop() ends them at once. Android has no such processes: there threads start the reading engine."""
 
     def __init__(s, src, o, n):
+        s.window = 2 * n
         if os.environ.get('SCANTOTEXT_THREADS'):
             global S, O
             from concurrent.futures import ThreadPoolExecutor
@@ -394,19 +402,30 @@ class Pool:
         )
 
     def run(s, fn, items, cancel=None):
-        F = {s.x.submit(fn, i) for i in items}
-        while F:
-            d, F = wait(F, timeout=0.3, return_when=FIRST_COMPLETED)
-            for f in d:
-                yield f.result()
-            if cancel and cancel.is_set():
-                s.stop()
-                raise Cancelled()
+        # Keep a spare page per worker without rescanning a whole book on every wait.
+        items = iter(items)
+        pending = set()
+        try:
+            while True:
+                if cancel and cancel.is_set():
+                    raise Cancelled()
+                pending.update(s.x.submit(fn, i) for i in islice(items, s.window - len(pending)))
+                if not pending:
+                    break
+                done, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
+                for f in done:
+                    yield f.result()
+        except BaseException:
+            s.stop()
+            raise
         s.x.shutdown()
 
     def stop(s):
+        if s.x is None:
+            return
         P = list((getattr(s.x, '_processes', None) or {}).values())
         s.x.shutdown(wait=False, cancel_futures=True)
+        s.x = None
         for p in P:
             p.terminate()
 
