@@ -20,7 +20,7 @@ def taken(im, path):
     )  # exposure time, focal length or aperture
 
 
-def uneven(im):
+def uneven(im, rotated=False):
     """does this grey image without camera data look like a photograph of a page? Uneven light on the paper, or a page seen at an angle on a darker table; scans have neither"""
     if min(im.size) < 600:
         return False
@@ -55,6 +55,8 @@ def uneven(im):
     t = np.degrees(np.arctan2(e[:, 1], e[:, 0]))
     t = (t + 45) % 90 - 45
     ins = np.minimum(Q, 1 - Q)
+    if rotated and np.ptp(t) > 3 and (ins > 0.04).any():
+        return True
     return bool(np.ptp(t) > 1.5 and (ins > 0.015).sum() >= 4)
 
 
@@ -66,10 +68,10 @@ def flat(im):
     return bool(np.convolve(np.bincount(a.ravel(), minlength=256), np.ones(5)).max() > 0.4 * a.size)
 
 
-def looks(im):
+def looks(im, rotated=False):
     if flat(im):
         return False
-    return uneven(im) and pitch(even(im)) > 0  # covers and plates are left as they are
+    return uneven(im, rotated) and (rotated or pitch(even(im)) > 0)
 
 
 def otsu(a):
@@ -472,6 +474,18 @@ def page(im):
             )
     p = pitch(im)
     flat = False
+    # Tables and mixed type sizes may have no dominant line spacing.
+    # Use a trial search radius only. flatten rejects sparse matches and
+    # requires stronger horizontal edges; never infer DPI from this guess.
+    if not p and not two and Q is not None and min(im.size) >= 900:
+        for _ in range(2):
+            im, changed = flatten(im, im.height / 60)
+            if not changed:
+                break
+            flat = True
+            p = pitch(im)
+            if p:
+                break
     for t in [side] * 4 if side else (None, None, 'left', 'right'):  # each round takes what the last left over
         if p:
             im, f = flatten(im, p, t)

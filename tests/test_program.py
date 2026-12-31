@@ -175,6 +175,18 @@ class Program(unittest.TestCase):
             c = photo.corners(t)
             self.assertIsNotNone(c)
             self.assertLess(np.abs(c * [W, Hh] - Q).max(), 0.02 * Hh)
+            from unittest.mock import patch
+
+            with patch.object(photo, 'pitch', return_value=0), patch.object(photo, 'corners', return_value=c):
+                aligned, dpi, note = photo.page(t)
+                self.assertAlmostEqual(dpi, aligned.height / 9.5)
+                self.assertFalse(note['lines'])
+            blank = Image.new('L', (960, 1280), 255)
+            self.assertFalse(photo.flatten(blank, blank.height / 60)[1])
+            self.assertFalse(photo.looks(blank, rotated=True))
+            with patch.object(photo, 'flat', return_value=False), patch.object(photo, 'pitch', return_value=0):
+                self.assertTrue(photo.looks(t, rotated=True))
+                self.assertFalse(photo.looks(t))
             Image.fromarray(g).save(d + '/scan.jpg', dpi=(300, 300))
             s = Source(d + '/scan.jpg')
             s.render(1, 300)

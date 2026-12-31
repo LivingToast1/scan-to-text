@@ -72,6 +72,8 @@ class Source:
             cam = photo.taken(im, f)
             d = im.info.get('dpi', (0, 0))
             d = float(d[0] or 0) if isinstance(d, tuple) else 0
+            # Shared phone JPEGs may retain rotation but lose exposure and device tags.
+            rotated = not cam and d < 100 and im.format == 'JPEG' and im.getexif().get(274) in (6, 8)
             im = ImageOps.exif_transpose(im)
             if im.mode in ('RGBA', 'LA', 'P'):
                 im = im.convert('RGBA')
@@ -80,6 +82,8 @@ class Source:
                 im = b
             im = im.convert(mode)
             im.load()
+            if rotated and mode == 'L' and min(im.size) >= 900:
+                cam = photo.looks(im, rotated=True)
         return im, d, cam
 
     def _colour(s, p):
