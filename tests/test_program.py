@@ -302,7 +302,7 @@ class Program(unittest.TestCase):
             self.assertGreater(len(t), 500)
             mobile.A.src.close()
             mobile.A = mobile.App()
-            self.assertEqual(call('info')['scan'], dict(name='A book', pages=1))
+            self.assertEqual(call('info')['scan'], dict(name='A book', pages=1, pdf=True))
             self.assertTrue(call('status')['result'])
             self.assertEqual(call('page', page=1)['text'], t)
             call('export', path=top + '/x.odt')
