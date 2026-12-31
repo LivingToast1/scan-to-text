@@ -8,7 +8,7 @@ android {
         applicationId "local.scantotext"
         minSdk 26
         targetSdk 36
-        versionCode 23
+        versionCode 24
         versionName file("../../scantotext/__init__.py").text.find(/\d+\.\d+\.\d+/)
         ndk { abiFilters(*(System.getenv("STT_ABIS") ?: "arm64-v8a").split(",")) }
     }

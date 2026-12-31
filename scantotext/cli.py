@@ -24,7 +24,8 @@ def main(argv=None):
         p.add_argument('--json', action='store_true', help='print the report as JSON')
         p.add_argument('--quiet', action='store_true')
         p.add_argument('--password')
-        p.add_argument('--workers', type=int, default=0)
+        p.add_argument('--workers', type=int, default=0,
+                       help='0 selects automatically; 1-32 sets a limit, capped at available threads')
         p.add_argument('--max-temp', type=int, default=77, help='pause above this processor temperature, 0 disables Linux CPU polling')
 
     c = s.add_parser('convert', help='convert a scan')
@@ -187,13 +188,16 @@ def main(argv=None):
                 raise ScanError('Choose at least one language.')
         else:
             L = ch['langs'] if ch else ['eng']
+        from .capacity import plan, describe
+        capacity = plan(o.workers, len(P))
+        say(describe(capacity))
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
         options = Options(
             tuple(T),
             tuple(L),
             tuple(P),
             tuple(texts),
-            o.workers,
+            capacity['workers'],
             o.model or '',
             o.confirm_lines,
             maxtemp=o.max_temp,
@@ -222,6 +226,7 @@ def main(argv=None):
             save(r, src, options, f)
             say('Written: ' + f)
         rep = dict(
+            capacity=capacity,
             tools=T,
             languages=L,
             pages=len(r.pages),
@@ -299,6 +304,9 @@ def image(o, src, P, ls, prog, say):
     if used or bad:
         raise ScanError('Not for --mode image, which reads no text: ' + ', '.join(used + bad))
     T = [t for t in (ls(o.tools) if o.tools else ['straighten']) if t not in ls(o.without)]
+    from .capacity import plan, describe
+    capacity = plan(o.workers, len(P))
+    say(describe(capacity))
     for f in o.output:
         E = save(
             src,
@@ -310,12 +318,13 @@ def image(o, src, P, ls, prog, say):
             o.quality,
             prog,
             None,
-            o.workers,
+            capacity['workers'],
             o.max_temp,
             o.title or '',
         )
         say('Written: ' + f)
-    rep = dict(mode='image', tools=T, color_mode=o.color_mode, pages=len(P) - len(E), failed=E, output=o.output)
+    rep = dict(mode='image', capacity=capacity, tools=T, color_mode=o.color_mode,
+               pages=len(P) - len(E), failed=E, output=o.output)
     if o.json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:

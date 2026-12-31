@@ -7,6 +7,15 @@ from scantotext.source import Source, ScanError
 
 
 class Restart(unittest.TestCase):
+    def test_xdg_state_home(self):
+        from scantotext import resume
+        with patch.dict(os.environ, SCANTOTEXT_RESUME='', HOME=str(self.path), XDG_STATE_HOME=str(self.root)):
+            with patch.object(tempfile, 'gettempdir', side_effect=FileNotFoundError):
+                self.assertEqual(resume.root(), self.root / 'scan-to-text/resume')
+        with patch.dict(os.environ, SCANTOTEXT_RESUME='', HOME=str(self.path), XDG_STATE_HOME='relative',
+                        XDG_CACHE_HOME=str(self.root / 'fallback')):
+            self.assertEqual(resume.root(), self.root / 'fallback/scan-to-text/resume')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -117,3 +126,21 @@ class Restart(unittest.TestCase):
             p.convert(src, o, work=self.root)
             p.convert(src, o, work=self.root)
             self.assertEqual(read.call_count, 1)
+
+    def test_zip_releases_only_after_success(self):
+        from scantotext import report
+        r = p.Result('sample', [1], [[]])
+        r._resume_dir = self.root / 'pages'
+        r._resume_dir.mkdir()
+        page = r._resume_dir / '1'
+        page.touch()
+        with patch.object(report, '_save') as save:
+            report.save(r, None, None, 'report.md')
+            self.assertTrue(page.exists())
+            save.side_effect = OSError
+            with self.assertRaises(OSError):
+                report.save(r, None, None, 'failed.zip')
+            self.assertTrue(page.exists())
+            save.side_effect = None
+            report.save(r, None, None, 'ok.zip')
+            self.assertFalse(page.exists())

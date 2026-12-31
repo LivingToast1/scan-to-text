@@ -1,6 +1,6 @@
 """Platform thermal signals. Never compare battery and processor temperatures."""
 import os, sys, time
-from pathlib import Path
+from . import resume
 from functools import lru_cache
 from .source import ScanError
 
@@ -69,9 +69,12 @@ def wait(limit, sensor, cancel=None, notify=None, sleep=time.sleep):
     from .pipeline import Cancelled
     if not limit and not android() and sys.platform != 'darwin':
         return
-    root = Path(os.environ.get('SCANTOTEXT_RESUME') or '~/.local/state/scan-to-text/resume').expanduser()
+    root = resume.root()
     latch = root / 'cooling'
-    paused = latch.exists()
+    try:
+        paused = latch.exists()
+    except OSError as exc:
+        raise ThermalError('Cannot check the saved cooling state.') from exc
     announced = False
     failures = 0
     while True:
@@ -89,7 +92,10 @@ def wait(limit, sensor, cancel=None, notify=None, sleep=time.sleep):
             state = True
         if state is False or (not paused and state is None):
             if paused:
-                latch.unlink(missing_ok=True)
+                try:
+                    latch.unlink(missing_ok=True)
+                except OSError as exc:
+                    raise ThermalError('Cannot clear the cooling state. Check recovery storage.') from exc
             if announced and notify:
                 notify('Cooled down. Resuming')
             return
@@ -97,8 +103,11 @@ def wait(limit, sensor, cancel=None, notify=None, sleep=time.sleep):
             notify('Cooling down. Will resume automatically')
             announced = True
         if not paused:
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            latch.touch(mode=0o600)
+            try:
+                root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                latch.touch(mode=0o600)
+            except OSError as exc:
+                raise ThermalError('Cannot save the cooling state. Check recovery storage.') from exc
         paused = True
         if cancel is not None:
             if cancel.wait(3):

@@ -390,15 +390,8 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
 
 
 def workers(n=0):
-    if thermal.android():
-        return 1
-    if n:
-        return n
-    try:
-        available = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
-        available = os.cpu_count() or 2
-    return max(1, min(available - 1, 12))
+    from .capacity import plan
+    return plan(n)['workers']
 
 
 def _thread_job(fn, item, stop):

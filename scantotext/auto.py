@@ -316,14 +316,20 @@ def choose(
     if not installed:
         raise pipeline.ScanError('No supported language data installed.')
     options = Options(langs=installed, maxtemp=maxtemp)
-    pool = Pool(src, options, min(workers(worker_limit), len(Q)))
+    from .capacity import plan, describe
+    capacity = plan(worker_limit, len(P))
+    pool = Pool(src, options, min(capacity['workers'], len(Q)))
     R = []
     pool.notify = lambda t: progress(len(R), len(Q), t)
     for r in pool.run(sample, Q, cancel):
         R.append(r)
         progress(len(R), len(Q), 'Looking at sample pages')
     R.sort(key=lambda r: r['page'])
-    return decide(R, compare, model, installed=installed)
+    result = decide(R, compare, model, installed=installed)
+    result['capacity'] = capacity
+    result['workers'] = capacity['workers']
+    result['notes'].append(describe(capacity))
+    return result
 
 
 def decide(R, compare=False, model=False, *, installed=None):

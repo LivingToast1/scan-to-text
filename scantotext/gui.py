@@ -136,6 +136,12 @@ class Window(Adw.ApplicationWindow):
         g.add(s.r_scan)
         s.r_pages = Adw.EntryRow(title='Pages, for example 1-20,35 (empty: all)')
         g.add(s.r_pages)
+        from .capacity import plan, describe
+        cpu = plan()
+        choices = [f"Automatic (up to {cpu['automatic']})"] + [str(i) for i in range(1, cpu['maximum'] + 1)]
+        s.r_workers = Adw.ComboRow(title='Page workers', model=Gtk.StringList.new(choices))
+        s.r_workers.set_subtitle(describe(cpu).split('. ')[0])
+        g.add(s.r_workers)
         s.lookup = Gtk.CheckButton(label='Step 0: Allow internet lookup for this PDF')
         s.lookup.set_visible(False)
         g.add(s.lookup)
@@ -783,7 +789,8 @@ class Window(Adw.ApplicationWindow):
                 return
             s.apply(r)
 
-        s.bg(lambda: choose(src, P, s.tick, c, bool(s.compare), model=bool(s.model)), d)
+        limit = s.r_workers.get_selected()
+        s.bg(lambda: choose(src, P, s.tick, c, bool(s.compare), model=bool(s.model), worker_limit=limit), d)
 
     def apply(s, r):
         s.auto = r
@@ -813,6 +820,7 @@ class Window(Adw.ApplicationWindow):
                 s.chosen(),
                 tuple(parse_pages(s.r_pages.get_text(), s.src.n)),
                 tuple(s.compare),
+                workers=s.r_workers.get_selected(),
                 model=s.model,
                 lines=s.lines(),
                 lookup=s.lookup.get_active(),
@@ -1167,7 +1175,8 @@ class Window(Adw.ApplicationWindow):
             s.say('Saved ' + os.path.basename(path))
             s.tell('Clean copy finished', os.path.basename(path))
 
-        s.bg(lambda: save(src, path, P, colour, level, progress=s.tick, cancel=c), done)
+        limit = s.r_workers.get_selected()
+        s.bg(lambda: save(src, path, P, colour, level, progress=s.tick, cancel=c, workers=limit), done)
 
     # ---- Perplexity
     def perplexity(s):
