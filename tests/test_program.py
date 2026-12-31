@@ -148,6 +148,11 @@ class Program(unittest.TestCase):
         import numpy as np
         from PIL import Image
         from scantotext import mobile, photo
+        from scantotext.pipeline import unreliable
+
+        self.assertTrue(unreliable([('body', [(0, [['x', 32]] * 50)])]))
+        self.assertFalse(unreliable([('body', [(0, [['x', 94]] * 50)])]))
+        self.assertFalse(unreliable([('body', [(0, [['x', 32]] * 5)])]))
         from scantotext.source import Source
 
         with tempfile.TemporaryDirectory() as top:
@@ -184,6 +189,14 @@ class Program(unittest.TestCase):
             blank = Image.new('L', (960, 1280), 255)
             self.assertFalse(photo.flatten(blank, blank.height / 60)[1])
             self.assertFalse(photo.looks(blank, rotated=True))
+            sideways = blank.transpose(Image.Transpose.ROTATE_90)
+
+            def words(n):
+                return [(0, [['print', 90]] * n)]
+
+            for scores, expected in [([0, 85, 10], 90), ([1, 12, 80], 270), ([2, 18, 19], 0), ([35], 0)]:
+                with patch('scantotext.engine.ocrlib.tess', side_effect=list(map(words, scores))):
+                    self.assertEqual(photo.sideways(sideways), expected)
             with patch.object(photo, 'flat', return_value=False), patch.object(photo, 'pitch', return_value=0):
                 self.assertTrue(photo.looks(t, rotated=True))
                 self.assertFalse(photo.looks(t))

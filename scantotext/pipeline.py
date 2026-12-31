@@ -248,6 +248,12 @@ def upright(g, T, lang):
     return flyers.light(g, lang)
 
 
+def unreliable(pg):
+    """A dense block of guesses can pass the missing-line check."""
+    scores = [w[1] for tag, lines in pg if tag != 'layer' for _, line in lines for w in line]
+    return len(scores) >= 40 and sum(c < 50 for c in scores) > len(scores) * 0.60
+
+
 def one(p):
     try:
         cool(O.maxtemp)
@@ -261,6 +267,8 @@ def one(p):
         s = S.render(p, 400)
         g = upright(s, O.tools, lang)
         pg, note = read(g, O.tools, lang, s)
+        if unreliable(pg):
+            note['low_confidence'] = True
         from .engine.faint import inspect
 
         inspect(g, pg, note, O.tools, lang)
@@ -500,7 +508,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
         words=sum(len(l) for pg in pages for _, L in pg for _, l in L),
         letters=sum(len(v.get('letters', ())) for v in notes.values()),
         repaired=[p for p, v in notes.items() if 'repaired' in v],
-        check=[p for p, v in notes.items() if v.get('unread_lines')],
+        check=[p for p, v in notes.items() if v.get('unread_lines') or v.get('low_confidence')],
     )
     r = Result(src.name.replace('_', ' '), P, pages, n, err)
     if ready:

@@ -89,6 +89,8 @@ class Source:
     def _colour(s, p):
         g, d = s._image(p)  # also decides whether this is a photograph
         im, _, _ = s._load(*s.pages[p - 1], 'RGB')
+        if p in s.kept and s.kept[p][2].get('rotation'):
+            im = im.rotate(s.kept[p][2]['rotation'], expand=True)
         return photo.colour(im, d, g) if p in s.kept else (im, d)
 
     def _image(s, p):
@@ -101,6 +103,12 @@ class Source:
                 s.kept = {p: q}
                 return q[:2]
         im, d, cam = s._load(f, i, 'L')
+        turn = 0
+        if im.width > im.height and (cam or (d < 100 and f.lower().endswith(('.jpg', '.jpeg')) and not photo.flat(im))):
+            turn = photo.sideways(im)
+            if turn:
+                im = im.rotate(turn, expand=True)
+                cam = True
         if not cam and d < 100 and os.path.splitext(f)[1].lower() not in ('.tif', '.tiff'):
             cam = photo.looks(im)  # pictures sent by a messenger have lost their camera data
         if cam:
@@ -108,6 +116,8 @@ class Source:
                 im.thumbnail((5200, 5200), Image.LANCZOS)
             # a photograph: page found, perspective and shadows taken out
             im, d, note = photo.page(im)
+            if turn:
+                note['rotation'] = turn
             s.kept = {p: (im, d, note)}
             if s.store:
                 photo.save(f, im, d, note)

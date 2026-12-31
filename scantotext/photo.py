@@ -20,6 +20,35 @@ def taken(im, path):
     )  # exposure time, focal length or aperture
 
 
+def sideways(im):
+    """Return a supported quarter-turn, not a guess from the aspect ratio."""
+    if im.width <= im.height or im.height < 900:
+        return 0
+    from .engine.ocrlib import tess
+    import subprocess
+
+    sample = im.copy()
+    sample.thumbnail((2400, 2400))
+    x, y = sample.width // 2, sample.height // 2
+    r = min(500, x, y)
+    crop = np.asarray(even(sample.crop((x - r, y - r, x + r, y + r))))
+
+    def score(turn):
+        rows = tess(np.rot90(crop, turn), 'eng', 6, 300)
+        return sum(w[1] >= 75 and sum(c.isalpha() for c in w[0]) >= 3 for _, line in rows for w in line)
+
+    try:
+        current = score(0)
+        if current >= 15:
+            return 0
+        left, right = score(1), score(3)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        return 0
+    if max(left, right) < max(20, 4 * current, 2 * min(left, right)):
+        return 0
+    return 90 if left > right else 270
+
+
 def uneven(im, rotated=False):
     """does this grey image without camera data look like a photograph of a page? Uneven light on the paper, or a page seen at an angle on a darker table; scans have neither"""
     if min(im.size) < 600:
