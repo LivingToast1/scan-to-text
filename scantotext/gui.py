@@ -463,7 +463,12 @@ class Window(Adw.ApplicationWindow):
         if not engine():
             text(
                 g,
-                'This installation lacks the program that runs models (llama-server from llama.cpp). Run ./install.sh --fetch-model in the source folder: it fetches that program and the model.',
+                'This installation lacks the program that runs models (llama-server from llama.cpp). '
+                + (
+                    'Install llama.cpp, for example with Homebrew (brew install llama.cpp), then run the installer of this program again.'
+                    if sys.platform == 'darwin'
+                    else 'Run ./install.sh --fetch-model in the source folder: it fetches that program and the model.'
+                ),
             )
         g = Adw.PreferencesGroup(
             title='Step 1: Download both files',
@@ -955,6 +960,10 @@ class App(Adw.Application):
 
     def do_startup(s):
         Adw.Application.do_startup(s)
+        if sys.platform == 'darwin':  # drawn without OpenGL, the tops of letters were cut off between two pixels
+            t = Gtk.Settings.get_default()
+            t.set_property('gtk-font-rendering', Gtk.FontRendering.MANUAL)
+            t.set_property('gtk-hint-font-metrics', True)
         c = Gtk.CssProvider()
         c.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), c, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)

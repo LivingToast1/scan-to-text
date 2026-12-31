@@ -2,7 +2,8 @@ SCAN TO TEXT @VERSION@ - INSTALLATION ON A MAC
 
 For macOS 12 or later, with an Apple or Intel processor. An internet
 connection is needed for the installation (about 350 MB), not afterwards.
-This installer was written on Linux. Nobody has run it on a Mac yet.
+It has been installed and opened in an automated test on an Intel Mac. No
+person has used it on a Mac yet, and an Apple processor is untested.
 
 1. Unpack the zip file and open the Terminal application.
 2. Type  bash  and a space, drag the file mac/install-mac.sh from this folder
