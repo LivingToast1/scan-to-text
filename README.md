@@ -42,7 +42,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.4.8_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.9_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -54,7 +54,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.4.8-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.9-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

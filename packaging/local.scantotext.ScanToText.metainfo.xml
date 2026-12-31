@@ -20,6 +20,7 @@
   <launchable type="desktop-id">local.scantotext.ScanToText.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.9" date="2026-12-31"><description><p>Bound queued pages and respect CPU affinity when choosing the number of workers.</p></description></release>
     <release version="1.4.8" date="2026-12-31"><description><p>Reduce catalogue memory use and protect clear English readings from incorrect Latin endings.</p></description></release>
     <release version="1.4.7" date="2026-12-31"><description><p>Install Qwen3 independently of GLM-OCR at startup. Check the model checksum and retain existing models.</p></description></release>
     <release version="1.4.6" date="2026-12-31"><description><p>Search additional public catalogues locally and distinguish bibliographic leads from passage matches.</p></description></release>
