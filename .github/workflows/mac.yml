@@ -26,6 +26,17 @@ jobs:
           pkill -f scan-to-text-gui; sleep 2
           ("$A/Contents/MacOS/scan-to-text-gui" "$PWD/tests/english.pdf" > shots/log.txt 2>&1 &) ; sleep 25; screencapture -x shots/scan.png || true; cat shots/log.txt
           pgrep -fl scan-to-text-gui; pkill -f scan-to-text-gui || true
+      - name: Check that the window shows something
+        run: |
+          ~/Library/scan-to-text/env/bin/python - <<'P'
+          from PIL import Image
+          for name in 'open', 'scan':
+              im = Image.open(f'shots/{name}.png').convert('L')
+              w, h = im.size
+              n = len(im.crop((w // 4, h // 6, 3 * w // 4, 3 * h // 4)).getcolors())
+              print(name, n, 'shades')
+              assert n > 20, name + ': the window is blank'
+          P
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "shots-${{ matrix.os }}", path: shots}

@@ -56,6 +56,7 @@ starter() {
     printf 'export SCANTOTEXT_LLAMA=%q\n' "$LLAMA"
     printf 'export XDG_DATA_DIRS=%q\n' "$HOME_DIR/env/share"
     printf 'export GSETTINGS_SCHEMA_DIR=%q\n' "$HOME_DIR/env/share/glib-2.0/schemas"
+    echo 'export GSK_RENDERER=${GSK_RENDERER:-cairo}  # the window stayed black with OpenGL on a Mac without a graphics card'
     printf 'exec %q "$@"\n' "$HOME_DIR/env/bin/$1"
   } > "$2"
   chmod +x "$2"
@@ -76,7 +77,8 @@ if [ ! -f "$HOME_DIR/env/.done" ]; then
   export MAMBA_ROOT_PREFIX="$MAMBA" CONDA_PKGS_DIRS="$MAMBA/pkgs"
   quiet "$MAMBA/micromamba" --no-rc create -y --platform "$PLATFORM" -p "$HOME_DIR/env" \
     --override-channels -c conda-forge \
-    python=3.13 pygobject gtk4 libadwaita adwaita-icon-theme librsvg "tesseract>=5.3" pillow numpy pip setuptools
+    python=3.13 pygobject gtk4 libadwaita adwaita-icon-theme librsvg glib-tools "tesseract>=5.3" pillow numpy pip setuptools
+  quiet "$HOME_DIR/env/bin/glib-compile-schemas" "$HOME_DIR/env/share/glib-2.0/schemas"
   rm -rf "$MAMBA"
   touch "$HOME_DIR/env/.done"
 fi
