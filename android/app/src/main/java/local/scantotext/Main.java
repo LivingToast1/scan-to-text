@@ -292,7 +292,7 @@ public class Main extends Activity {
                     });
         }
 
-        /** opens a page of the model, or Perplexity, in the web browser; the app itself has no network access */
+        /** opens a page of the model, or Perplexity, in the web browser */
         @JavascriptInterface
         public void browse(String url) {
             if (!url.startsWith("https://huggingface.co/")

@@ -41,6 +41,8 @@ def main(argv=None):
     c.add_argument('--quality', type=int, default=85, help='with --mode image: of the JPEG pictures, 20 to 95')
     c.add_argument('--auto', action='store_true', help='choose tools and languages from sample pages')
     c.add_argument('--force-ocr', action='store_true', help='ignore any embedded PDF text')
+    c.add_argument('--lookup', action='store_true', help='allow Gutenberg lookup before PDF conversion')
+    c.add_argument('--book', default='', help='local title override for --lookup')
     c.add_argument('--tools', help='comma-separated tool names; see "tools"')
     c.add_argument(
         '--level',
@@ -176,6 +178,8 @@ def main(argv=None):
                 o.confirm_lines,
                 maxtemp=o.max_temp,
                 force_ocr=o.force_ocr,
+                lookup=o.lookup,
+                book=o.book,
             ),
             prog,
             threading.Event(),
@@ -204,6 +208,7 @@ def main(argv=None):
             letters_corrected=r.notes['letters'],
             pages_repaired=r.notes['repaired'],
             extracted=r.notes['extracted'],
+            lookup=r.notes.get('lookup', ''),
             verified_pdf_text=r.notes.get('layer_verified', []),
             pages_to_check=r.notes['check'],
             failed=r.errors,
@@ -220,6 +225,8 @@ def main(argv=None):
             print(
                 f'{rep["pages"]} pages, {rep["words"]} words, {rep["letters_corrected"]} words corrected, {len(rep["pages_repaired"])} pages repaired.'
             )
+            if rep['lookup']:
+                print('Step 0: ' + rep['lookup'])
             if 'recheck' in r.notes:
                 print(f"Double-check: {len(r.notes['recheck']['fixed'])} words corrected.")
             if mo:
@@ -251,6 +258,7 @@ def image(o, src, P, ls, prog, say):
         for n, v in (
             ('--auto', o.auto),
             ('--force-ocr', o.force_ocr),
+            ('--lookup', o.lookup),
             ('--level', o.level),
             ('--with', o.plus),
             ('--lang', o.lang),

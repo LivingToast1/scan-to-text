@@ -38,12 +38,12 @@ class App:
 
     # ---- called from the window
     def info(s, a):
-        from .model import ABOUT, FILES, PAGE
+        from .model import ABOUT, FILES, PAGE, EXTRA
         from . import perplexity as X, clean as C
 
         s.restore()
         return dict(
-            setup=dict(about=ABOUT, files=FILES, page=PAGE),
+            setup=dict(about=ABOUT, files=FILES + [EXTRA], page=PAGE),
             version=__version__,
             tools=[t._asdict() for t in TOOLS],
             groups=GROUPS,
@@ -60,7 +60,7 @@ class App:
         )
 
     def scan(s):
-        return dict(name=s.name, pages=s.src.n) if s.src else None
+        return dict(name=s.name, pages=s.src.n, pdf=s.src.kind == 'pdf') if s.src else None
 
     def status(s, a):
         return dict(s.st, result=s.r is not None, review=len(s.r.notes.get('review', [])) if s.r else 0)
@@ -330,6 +330,8 @@ class App:
             lines=a.get('lines', LINES),
             doubts=a.get('lines', LINES) or -1,
             maxtemp=0,
+            lookup=bool(a.get('lookup')),
+            book=a.get('book', ''),
         )
 
     def convert(s, a):
@@ -355,6 +357,7 @@ class App:
             pages=len(s.r.pages),
             words=n['words'],
             letters=n['letters'],
+            lookup=n.get('lookup', ''),
             fixed=len(n.get('recheck', {}).get('fixed', ())),
             review=len(n.get('review', [])),
             check=n['check'],

@@ -132,6 +132,14 @@ class Window(Adw.ApplicationWindow):
         g.add(s.r_scan)
         s.r_pages = Adw.EntryRow(title='Pages, for example 1-20,35 (empty: all)')
         g.add(s.r_pages)
+        s.lookup = Gtk.CheckButton(label='Step 0: Allow internet lookup for this PDF')
+        s.lookup.set_visible(False)
+        g.add(s.lookup)
+        s.book = Adw.EntryRow(title='Book title (optional, searched locally)')
+        s.book.set_visible(False)
+        s.lookup.connect('toggled', lambda b: s.book.set_visible(b.get_active()))
+        g.add(s.book)
+        s.lookup.set_tooltip_text('Qwen3 or the app searches locally. Gutenberg sees book IDs, never your PDF.')
         g = Adw.PreferencesGroup()
         p.add(g)
         s.b_auto = Gtk.Button(action_name='win.auto')
@@ -489,7 +497,7 @@ class Window(Adw.ApplicationWindow):
         d.select_folder(s, None, f)
 
     def browse(s, url):
-        """open an address in the web browser; the program itself has no network access"""
+        """open an address in the web browser"""
 
         def f(l, r):
             try:
@@ -534,11 +542,13 @@ class Window(Adw.ApplicationWindow):
                 ),
             )
         g = Adw.PreferencesGroup(
-            title='Step 1: Download both files',
-            description='Each button opens your web browser, which downloads the file. This program has no network access of its own.',
+            title='Step 1: Download the reader and picture file',
+            description='Each button opens your web browser, which downloads the file. Add Qwen3 for local book search in Step 0.',
         )
         p.add(g)
-        for k in FILES:
+        from .model import EXTRA
+
+        for k in FILES + [EXTRA]:
             r = Adw.ActionRow(title=k['what'], subtitle=f'{k["name"]}, {k["mb"]} MB')
             b = Gtk.Button(
                 label='Download', valign=Gtk.Align.CENTER, tooltip_text='Download ' + k['name'] + ' in the web browser'
@@ -555,11 +565,11 @@ class Window(Adw.ApplicationWindow):
         p.add(g)
         text(
             g,
-            'When both downloads have finished, make a new folder, for example "Scan model" in your home folder, and move the two files into it. Keep their names, and keep other models out of this folder.',
+            'When both downloads have finished, make a new folder, for example "Scan model" in your home folder, and move the model files into it. Keep their names. You may add Qwen3 here.',
         )
         g = Adw.PreferencesGroup(
             title='Step 3: Show the program the folder',
-            description='Press "Choose folder", click the folder that holds the two files, and confirm. Choose the folder itself, not a file in it. The files stay where they are, so do not move or delete the folder afterwards.',
+            description='Press "Choose folder", click the folder that holds the model files, and confirm. Choose the folder itself, not a file in it. The files stay where they are, so do not move or delete the folder afterwards.',
         )
         p.add(g)
         r = Adw.ActionRow(title='Model in use', subtitle=(os.path.basename(s.model) if s.model else 'None'))
@@ -605,6 +615,9 @@ class Window(Adw.ApplicationWindow):
         if s.src:
             s.src.close()
         s.src = n
+        s.lookup.set_active(False)
+        s.lookup.set_visible(n.kind == 'pdf')
+        s.book.set_text('')
         s.result = None
         s.auto = None
         s.page = 1
@@ -717,6 +730,8 @@ class Window(Adw.ApplicationWindow):
                 tuple(s.compare),
                 model=s.model,
                 lines=s.lines(),
+                lookup=s.lookup.get_active(),
+                book=s.book.get_text(),
             )
             check(o)
         except ScanError as e:
@@ -741,6 +756,8 @@ class Window(Adw.ApplicationWindow):
                 t += f', {n["letters"]} words corrected'
             if n['stats'].get('texts_unused'):
                 t += '. The other text did not match'
+            if n.get('lookup'):
+                t += '. Step 0: ' + n['lookup']
             k = len(n.get('review', []))
             fx = len(n.get('recheck', {}).get('fixed', ())) + len(n.get('model', {}).get('fixed', ()))
             if fx:

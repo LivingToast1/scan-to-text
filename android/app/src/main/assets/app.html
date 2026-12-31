@@ -559,6 +559,8 @@
           el('p', { id: 'notes', className: 'note' }),
         );
         s.append(
+          el('label',{className:'row',hidden:!I.scan?.pdf},el('span',{textContent:'Step 0: Allow internet lookup. Gutenberg sees book IDs, not the PDF.'}),el('input',{type:'checkbox',id:'lookup',onchange(){ $('book').hidden=!this.checked; }})),
+          el('input',{type:'text',id:'book',hidden:true,placeholder:'Optional book title (searched locally)'}),
           el('h2', { textContent: 'Pages' }),
           el('input', { type: 'text', id: 'pages', placeholder: 'All, or for example 1-20,35' }),
         );
@@ -731,16 +733,16 @@
         m.replaceChildren(
           h('Optional: a second reader'),
           p(S.about),
-          h('Step 1: Download both files'),
+          h('Step 1: Download the reader and picture file'),
           p(
-            'Each button opens your web browser, which saves the file in Downloads. Use Wi-Fi. This app has no network access of its own.',
+            'Each button opens your web browser, which saves the file in Downloads. Use Wi-Fi. Add Qwen3 for local book search in Step 0.',
           ),
           c,
           h('Step 2: Wait for both downloads'),
           p('Follow them in the notifications. Keep the names of the files as they are.'),
-          h('Step 3: Show the app the two files'),
+          h('Step 3: Show the app the model files'),
           p(
-            'Press "Choose files" and open Downloads. Touch and hold the first file, tap the second so that both are marked, then confirm. The app keeps its own copy, which needs another 1.4 GB. Afterwards you may delete the two files from Downloads.',
+            'Press "Choose files" and open Downloads. Touch and hold the first file, select the picture file and optionally Qwen3, then confirm. The app keeps its own copy, which needs 1.4 GB plus 1.84 GB for Qwen3. Afterwards you may delete the model files from Downloads.',
           ),
           el(
             'div',
@@ -902,6 +904,7 @@
         tools: I.tools.map((t) => t.id).filter((t) => $('t_' + t).checked),
         langs: I.langs.map((l) => l[0]).filter((l) => $('l_' + l).checked),
         pages: $('pages').value,
+        lookup:$('lookup').checked, book:$('book').value,
         lines: +$('lines').value,
       });
       function state() {
@@ -1012,6 +1015,7 @@
         pick('text');
         let t =
           e.kind == 'converted' ? `Pages: ${e.pages}. Words: ${e.words}. Misread words corrected: ${e.letters}.` : '';
+        if (e.lookup) t += '\nStep 0: ' + e.lookup;
         if (e.fixed && e.kind != 'confirmed') t += ` Corrected in the double-check: ${e.fixed}.`;
         if (e.kind == 'double' && !e.fixed) t += 'No words were changed.';
         if (e.stopped) t += ' The double-check was stopped; the text is complete.';

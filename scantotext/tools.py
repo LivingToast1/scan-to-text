@@ -230,7 +230,7 @@ HELP = [
     ),
     (
         'Getting a local model',
-        'The program has no access to the network, so your web browser fetches the model, once. Press "Set up" beside "Local model": the page that opens has the download buttons and the steps for pointing the program at the files. The suggested model is GLM-OCR (1.4 GB in two files, MIT licence). Other picture-reading models for llama.cpp may work but were not tested. About 3 GB of free memory is needed. A graphics card makes it faster.',
+        'Your web browser fetches the model, once. Press "Set up" beside "Local model": the page that opens has the download buttons and the steps for pointing the program at the files. The suggested model is GLM-OCR (1.4 GB in two files, MIT licence). Other picture-reading models for llama.cpp may work but were not tested. About 3 GB of free memory is needed. A graphics card makes it faster.',
     ),
     (
         'What the percentage means',
@@ -238,6 +238,6 @@ HELP = [
     ),
     (
         'Privacy',
-        'Everything happens on this computer. The program has no access to the network, and never changes the scan. A local model runs on this computer too. The one exception is your own choice: files you hand to Perplexity are sent to that service.',
+        'Reading stays on this device. Optional Step 0 requests a catalogue and up to two books by ID from Gutenberg. Separately, files you hand to Perplexity are sent to that service.',
     ),
 ]

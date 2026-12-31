@@ -29,6 +29,8 @@ class Options:
     doubts: int = -1  # doubtful lines it reads besides the sample, worst first; -1 = all
     maxtemp: int = 82  # pause above this processor temperature in degrees C; 0 = never
     force_ocr: bool = False
+    lookup: bool = False
+    book: str = ''
 
 
 @dataclass
@@ -416,6 +418,26 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     """
     check(o)
     P = list(o.pages) or list(range(1, src.n + 1))
+    books = {}
+    notice = ''
+    if o.lookup and src.kind == 'pdf':
+        from .lookup import tool_query, find, matched
+
+        progress(0, len(P), 'Step 0: Looking for a public text')
+        label = o.book.strip()
+        if not label:
+            try:
+                label = src.pdf.get_metadata_value('Title')
+            except Exception:
+                pass
+        cool(o.maxtemp)
+        query, reader = tool_query(label or src.name, o.model, cancel)
+        if cancel and cancel.is_set():
+            raise Cancelled()
+        books, msg = find(query, cancel)
+        notice = reader + ': ' + msg
+        if cancel and cancel.is_set():
+            raise Cancelled()
     G = {}
     f = None
     if work:
@@ -454,13 +476,18 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     notes = {p: G[p][1] for p in P if G[p][1]}
     err = {p: G[p][2] for p in P if G[p][2]}
     stats = {}
-    if 'clean' in o.tools or 'compare' in o.tools:
+    url = matched(books, pages) if books else ''
+    if url:
+        notice = reader + ': matching passages at ' + url
+    if 'clean' in o.tools or 'compare' in o.tools or url:
         progress(len(P), len(P), 'Comparing texts' if 'compare' in o.tools else 'Cleaning up')
         raw = [pg for pg in pages if not pg or pg[0][0] != 'layer']
         if raw:
-            stats = finish(raw, o.compare if 'compare' in o.tools else ())
+            refs = tuple(o.compare) if 'compare' in o.tools else ()
+            stats = finish(raw, refs + ((books[url],) if url else ()))
     n = dict(
         pages=notes,
+        lookup=notice,
         extracted=[p for p in P if 'layer_agreement' in notes.get(p, {})],
         stats=stats,
         words=sum(len(l) for pg in pages for _, L in pg for _, l in L),

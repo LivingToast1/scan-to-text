@@ -8,6 +8,14 @@ Convert checks each PDF page for text. It keeps that text if it agrees closely w
 
 On the command line, use `--force-ocr` to ignore existing text. The `--json` report lists copied pages under `extracted` and those checked after PDF export under `verified_pdf_text`.
 
+## Step 0: Find a public text
+
+Tick “Allow internet lookup” for a PDF, or pass `--lookup`. Enter a title if the PDF title or filename is unhelpful (CLI: `--book "Pride and Prejudice"`). Opening another file resets permission. The app downloads the [Gutenberg catalogue](https://www.gutenberg.org/ebooks/offline_catalogs.html) and searches it locally. Gutenberg sees your IP and up to two requested book IDs, not the PDF, title field or page text.
+
+For local tool calling, add [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) beside the two GLM-OCR files in Setup. Alternatively place it in `~/.local/share/scan-to-text/models` on desktop. Qwen can call only the book search tool. Without Qwen, the app searches the label directly. GLM-OCR still reads images.
+
+Downloads precede conversion. The app then checks for matching phrases across the local reading before comparing OCR words. It never replaces pages with a download. A passage match does not establish the edition. Check quotations against the scan. Missing matches and connection failures leave ordinary conversion available.
+
 ## Installing
 
 Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/releases).
@@ -16,7 +24,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.4.0_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.1_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -28,7 +36,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.4.0-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.1-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

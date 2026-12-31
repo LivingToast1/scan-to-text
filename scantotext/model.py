@@ -4,6 +4,13 @@ The model runs in llama.cpp's server, reached through a private socket file: not
 import base64, glob, http.client, io, json, math, os, random, re, shutil, socket, subprocess, tempfile, time
 from .source import ScanError
 
+SEARCH_MODEL = 'Qwen3-1.7B-Q8_0.gguf'
+EXTRA = dict(
+    what='Optional: book search',
+    name=SEARCH_MODEL,
+    mb=1834,
+    url='https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/' + SEARCH_MODEL,
+)
 WANT = (
     'Choose a folder that holds a reading model for llama.cpp: the model file (.gguf) and its picture part (a .gguf file with "mmproj" in its name). '
     'Tested: GLM-OCR-Q8_0.gguf with mmproj-GLM-OCR-Q8_0.gguf, 1.4 GB together, from huggingface.co/ggml-org/GLM-OCR-GGUF.'
@@ -34,7 +41,7 @@ def find(path):
     d = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
     G = sorted(glob.glob(glob.escape(d) + '/*.gguf'))
     mm = [g for g in G if 'mmproj' in os.path.basename(g).lower()]
-    M = [g for g in G if g not in mm]
+    M = [g for g in G if g not in mm and os.path.basename(g) != SEARCH_MODEL]
     if not os.path.isdir(path):
         if path in mm or not path.lower().endswith('.gguf'):
             raise ScanError(WANT)
@@ -86,9 +93,9 @@ class _C(http.client.HTTPConnection):
 
 
 class Reader:
-    def __init__(s, path, cancel=None):
+    def __init__(s, path, cancel=None, *, search=False):
         s.p = None
-        s.model, s.mm = find(path)
+        s.model, s.mm = (path, None) if search else find(path)
         s.name = os.path.splitext(os.path.basename(s.model))[0]
         e = engine()
         if not e:
@@ -111,12 +118,11 @@ class Reader:
                     e,
                     '-m',
                     s.model,
-                    '--mmproj',
-                    s.mm,
+                    *(['--jinja', '--no-warmup'] if search else ['--mmproj', s.mm]),
                     '--host',
                     s.sock,
                     '-t',
-                    str(max(1, (os.cpu_count() or 2) // 2)),
+                    '2' if search else str(max(1, (os.cpu_count() or 2) // 2)),
                     '-c',
                     '4096',
                     '-np',
