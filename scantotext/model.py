@@ -6,7 +6,7 @@ from .source import ScanError
 
 SEARCH_MODEL = 'Qwen3-1.7B-Q8_0.gguf'
 EXTRA = dict(
-    what='Optional: book search',
+    what='Optional: book search and contextual checks',
     name=SEARCH_MODEL,
     mb=1834,
     url='https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/' + SEARCH_MODEL,
@@ -253,7 +253,9 @@ def confirm(
 
     F.load()
     lex = K.lexicon(langs)
-    old = {p: guard and F.oldpage(pg) for p, pg in zip(r.numbers, r.pages)}
+    historic = {p: F.oldpage(pg) for p, pg in zip(r.numbers, r.pages)}
+    old = {p: guard and value for p, value in historic.items()}
+    r.notes.pop('context', None)
     A = [
         (p, bi, li, l)
         for p, pg in zip(r.numbers, r.pages)
@@ -277,7 +279,19 @@ def confirm(
     done = 0
     stopped = False
     progress(0, len(todo), 'Loading the model')
+    from .context import proof, decide
+
+    suggestions = {}
     try:
+        if 'eng' in langs:
+            suggestions, info = proof(
+                path, A, lex, min(48, lines or 48, doubts if doubts > 0 else 48), progress, cancel, maxtemp
+            )
+            r.notes['context'] = info
+            priority = [i for i, a in enumerate(A) if any(id(w) in suggestions for w in a[3])]
+            extra = list(dict.fromkeys(i for i in priority + ask if i not in S))
+            todo = sorted(S | set(extra if doubts < 0 else extra[:doubts]))
+            progress(0, len(todo), 'Reading the scan independently')
         m = Reader(path, cancel)
     except Cancelled:
         r.notes['model'] = dict(
@@ -325,9 +339,27 @@ def confirm(
             for x in ia:
                 w = l[x]
                 v = V.get(id(w))
+                proposal = suggestions.get(id(w))
                 if x in ok:
                     if v:
                         closed.add(id(w))  # two readings and the text agree: nothing to ask
+                    continue
+                if proposal:
+                    visual = D.get(x, '')
+                    if K.core(visual)[1] == K.core(proposal)[1]:
+                        info['agreed'] += 1
+                    fix = decide(w[0], proposal, visual, lex, historic[p])
+                    if fix and (not v or not v.get('suggest') or K.flat(v['suggest']) == K.flat(fix)):
+                        fixed.append([p, w[0], fix])
+                        w[0] = fix
+                        closed.add(id(w))
+                        info['corrected'] += 1
+                    else:
+                        item = dict(suggest=proposal, why='context', keep=True, visual=visual)
+                        if v:
+                            v.update(item)
+                        else:
+                            new.append(dict(page=p, word=w, old=w[0], **item))
                     continue
                 if x not in D:
                     continue
@@ -352,7 +384,15 @@ def confirm(
     r.notes['review'] = order(r, [v for v in r.notes.get('review', []) if id(v['word']) not in closed] + new)
     q = not stopped and spread(X) or dict(percent=None, words=0, lines=0)
     r.notes['model'] = dict(
-        q, name=m.name, whole=len(S) == len(A), fixed=fixed, skipped=skipped, read=done, of=len(todo), stopped=stopped
+        q,
+        name=m.name,
+        whole=len(S) == len(A),
+        fixed=fixed,
+        skipped=skipped,
+        read=done,
+        of=len(todo),
+        stopped=stopped,
+        context=r.notes.get('context'),
     )
     return r.notes['model']
 
@@ -371,6 +411,12 @@ def order(r, V):
 
 
 def sentence(m):
+    ctx = m.get('context')
+    if ctx:
+        return (
+            sentence(dict(m, context=None))
+            + f' Qwen3: {ctx["state"]}. Checked {ctx["checked"]}, suggested {ctx["proposed"]}, visually agreed {ctx["agreed"]}, corrected {ctx["corrected"]}.'
+        )
     if m.get('stopped'):
         return (
             f'The model check was stopped after {m["read"]} of {m["of"]} lines. The text is complete; a share of confirmed words is given only for a finished check.'
@@ -396,6 +442,7 @@ def entry(x):
     w = x['word'][0]
     s = x['suggest']
     return (s if s and not x.get('keep') else w), {
+        'context': f'Qwen3 suggests: {s}. Image reading: {x.get("visual") or "uncertain"}. Check the scan.',
         'model': f'The local model reads: {s}',
         'readings': f'A second reading: {s}',
         'unclear': 'This word is in no dictionary or was hard to read.',

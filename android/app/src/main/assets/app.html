@@ -1017,6 +1017,8 @@
         let t =
           e.kind == 'converted' ? `Pages: ${e.pages}. Words: ${e.words}. Misread words corrected: ${e.letters}.` : '';
         if (e.lookup) t += '\nStep 0: ' + e.lookup;
+        if (e.blank?.length) t += '\nLikely blank (kept): ' + e.blank.join(', ');
+        if (e.contrast) t += '\nAdaptive contrast checked ' + e.contrast + ' page(s).';
         if (e.fixed && e.kind != 'confirmed') t += ` Corrected in the double-check: ${e.fixed}.`;
         if (e.kind == 'double' && !e.fixed) t += 'No words were changed.';
         if (e.stopped) t += ' The double-check was stopped; the text is complete.';

@@ -16,6 +16,14 @@ For local tool calling, add [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Q
 
 Downloads precede conversion. The app then checks for matching phrases across the local reading before comparing OCR words. It never replaces pages with a download. A passage match does not establish the edition. Check quotations against the scan. Missing matches and connection failures leave ordinary conversion available.
 
+## Faint pages and local proofreading
+
+At levels 4 and 5, the letter correction tool checks faint print against a second reading with the local paper shade removed. It keeps the original layout and accepts only close, well-supported word changes. A recovered page still needs review. Empty pages remain in order. “Likely blank” is an estimate, not permission to discard a page.
+
+For English, choose **Confirm with a local model** with both GLM-OCR files and the optional Qwen3 file installed. Qwen3 considers up to 48 doubtful words in context, fewer for small samples. It closes before GLM-OCR reads the corresponding scan lines independently. A Qwen suggestion cannot change a word on its own. Conflicts are left for review. Names, known words and historical forms require particular care. Without Qwen3 the ordinary image check still works.
+
+This check runs offline. The Step 0 checkbox controls book lookup only. On Android, select all three files together when setting up the models. On the command line use `--model FOLDER`. The Markdown report separates lookup, contrast correction, contextual suggestions and image confirmation.
+
 ## Export and report problems
 
 After converting, choose **Tools and results (.md)** for a record of the settings, pages, checks and errors. **Scan, text and tools (.zip)** contains Scan.pdf, Text.pdf and Tools.md. Only the selected pages are included, in conversion order. Treat the ZIP as private. On the command line, use `-o review.zip` or `-o tools.md`.
@@ -30,7 +38,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.4.2_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.3_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -42,7 +50,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.4.2-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.3-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 

@@ -358,6 +358,8 @@ class App:
             words=n['words'],
             letters=n['letters'],
             lookup=n.get('lookup', ''),
+            blank=n.get('blank', []),
+            contrast=len(n.get('contrast', [])),
             fixed=len(n.get('recheck', {}).get('fixed', ())),
             review=len(n.get('review', [])),
             check=n['check'],

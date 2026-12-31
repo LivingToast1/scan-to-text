@@ -261,6 +261,9 @@ def one(p):
         s = S.render(p, 400)
         g = upright(s, O.tools, lang)
         pg, note = read(g, O.tools, lang, s)
+        from .engine.faint import inspect
+
+        inspect(g, pg, note, O.tools, lang)
         if g is not s:
             note['dark'] = True
         if 'letters' in O.tools and pg:
@@ -356,6 +359,7 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
     r.notes['review'] = order(r, V)
     r.notes['recheck'] = dict(fixed=sorted(fixed), failed=sorted(bad), stopped=stopped, pages=done)
     r.notes.pop('model', None)
+    r.notes.pop('context', None)
     return r.notes['recheck']
 
 
@@ -488,6 +492,9 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     n = dict(
         pages=notes,
         lookup=notice,
+        blank=[p for p, v in notes.items() if v.get('likely_blank')],
+        contrast=[p for p, v in notes.items() if v.get('contrast')],
+        contrast_fixes=[[p, *change] for p, v in notes.items() for change in v.get('contrast_fixes', [])],
         extracted=[p for p in P if 'layer_agreement' in notes.get(p, {})],
         stats=stats,
         words=sum(len(l) for pg in pages for _, L in pg for _, l in L),

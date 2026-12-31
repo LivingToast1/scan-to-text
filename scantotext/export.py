@@ -93,7 +93,7 @@ def txt(r, dst, join=True):
 
 
 def pdf(r, dst, join=True):
-    make(r.pages, r.title, dst, r.title, r.numbers, join)
+    make(r.pages, r.title, dst, r.title, r.numbers, join, r.notes.get('blank', ()))
     if any(pg and pg[0][0] == 'layer' for pg in r.pages):
         from .layer import verify
 

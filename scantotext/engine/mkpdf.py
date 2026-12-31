@@ -91,7 +91,7 @@ def wrap(t, z, w):
     return ls
 
 
-def make(pages, title, dst, source, numbers=None, join=True):
+def make(pages, title, dst, source, numbers=None, join=True, blank=()):
     pdf = FPDF(unit='pt', format='letter')
     pdf.set_auto_page_break(False)
     pdf.set_margin(0)
@@ -121,7 +121,12 @@ def make(pages, title, dst, source, numbers=None, join=True):
         if not B:
             pdf.set_font('S', '', 9)
             pdf.set_text_color(110)
-            pdf.text(X, Y + 10, '[No text recognised on this page of the scan]')
+            label = (
+                'Likely blank page'
+                if (numbers[i] if numbers else i + 1) in blank
+                else 'No text recognised on this page of the scan'
+            )
+            pdf.text(X, Y + 10, '[' + label + ']')
             continue
         z = 11
         while True:

@@ -25,7 +25,8 @@ def status(notes, key):
 
 def markdown(r, o):
     n = r.notes
-    empty = [p for p, pg in zip(r.numbers, r.pages) if not pg and p not in r.errors]
+    empty = [p for p, pg in zip(r.numbers, r.pages) if not pg and p not in r.errors and p not in n.get('blank', [])]
+    ctx = n.get('context', {})
     layer = n.get('extracted', [])
     raw = [p for p in r.numbers if p not in layer and p not in r.errors]
     lines = [
@@ -41,6 +42,11 @@ def markdown(r, o):
         '- Step 0: ' + (n.get('lookup') or 'Not run'),
         '- Embedded text retained: ' + ranges(layer),
         '- OCR pages: ' + ranges(raw),
+        '- Adaptive contrast: ' + ranges(n.get('contrast', [])),
+        f'- Contrast corrections: {len(n.get("contrast_fixes",[]))}',
+        '- Likely blank (preserved): ' + ranges(n.get('blank', [])),
+        '- Qwen3 contextual review: ' + ctx.get('state', 'Not run'),
+        f'- Context candidates checked: {ctx.get("checked",0)}; proposed: {ctx.get("proposed",0)}; image agreement: {ctx.get("agreed",0)}; applied: {ctx.get("corrected",0)}',
         '- Double-check: ' + status(n, 'recheck'),
         '- Local image model: ' + status(n, 'model'),
         f'- Comparison texts used: {n.get("stats",{}).get("texts_used",0)}',

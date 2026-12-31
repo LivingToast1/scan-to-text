@@ -768,6 +768,10 @@ class Window(Adw.ApplicationWindow):
                 t += '. The other text did not match'
             if n.get('lookup'):
                 t += '. Step 0: ' + n['lookup']
+            if n.get('blank'):
+                t += f'. Likely blank (kept): {len(n["blank"])}'
+            if n.get('contrast'):
+                t += f'. Contrast checked: {len(n["contrast"])}'
             k = len(n.get('review', []))
             fx = len(n.get('recheck', {}).get('fixed', ())) + len(n.get('model', {}).get('fixed', ()))
             if fx:
