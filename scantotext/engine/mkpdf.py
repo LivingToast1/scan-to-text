@@ -6,6 +6,7 @@ from fontTools.ttLib import TTFont
 from .vocab import DATA
 
 from .scripts import SPECIAL, line, script
+from .recovery import bands
 
 F = os.path.join(DATA, 'DejaVuSerif.ttf')
 _c = TTFont(F)
@@ -26,8 +27,8 @@ def clean(s):
 def paras(pg, join=True):
     """-> [(tag,[paragraph])] with line-end hyphens closed"""
     out = []
-    for tag, L in pg:
-        if tag == 'layer':
+    for tag, L in bands(pg):
+        if tag in ('layer', 'row'):
             out.append((tag, [' '.join(w[0] for w in line) for _, line in L]))
             continue
         P = []

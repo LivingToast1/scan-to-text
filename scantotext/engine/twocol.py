@@ -32,6 +32,49 @@ def rule(J, X0, X1, K):
     return float(s.max()), x0 + j + w // 2, on
 
 
+def trace_rule(ink, center, scale):
+    """Find sustained, slowly drifting printed separators, not isolated vertical strokes."""
+    h, width = ink.shape
+    step = max(12, round(30 * scale))
+    radius = round(70 * scale)
+    lo, hi = max(0, center-radius), min(width, center+radius)
+    band = ink[:, lo:hi]
+    # Tolerate small holes and the sideways movement within a strip.
+    thick = band[:, 2:] | band[:, 1:-1] | band[:, :-2]
+    paths = []
+    for y in range(0, h-step+1, step):
+        scores = thick[y:y+step].mean(0)
+        peaks = [lo + (a+b+1)//2 for a,b in runs(scores >= .92) if b-a <= 11*scale]
+        for x in peaks:
+            near = [p for p in paths if 0 < y-p[-1][0] <= 2*step and abs(p[-1][1]-x) <= 6*scale]
+            if near:
+                min(near, key=lambda p: abs(p[-1][1]-x)).append((y,x))
+            else:
+                paths.append([(y,x)])
+    mask = np.zeros(h, bool)
+    at = np.full(h, center, dtype=int)
+    for path in sorted(paths, key=len):
+        if len(path) < 5 or len(path)*step < .75*(path[-1][0]-path[0][0]+step):
+            continue
+        ys, xs = np.array(path).T
+        start, end = int(ys[0]), int(ys[-1]+step)
+        # Include the line ends up to the next horizontal whitespace.
+        for direction, edge in [(-1,start), (1,end)]:
+            for offset in range(step):
+                pos = edge + direction*offset
+                if not 0 <= pos < h:
+                    break
+                if not band[pos].any():
+                    break
+                if direction < 0:
+                    start = pos
+                else:
+                    end = pos+1
+        mask[start:end] = True
+        at[start:end] = np.rint(np.interp(np.arange(start,end), ys+step/2, xs))
+    return mask, at
+
+
 def flow(old, new):
     """share of the old reading's line joins that survive: mixed columns break them"""
     W = lambda l: [x for w in l for x in re.findall(r'[^\W\d_]+', w[0].lower())]
@@ -89,6 +132,10 @@ def cols(a, l, dpi, old=(), strict=False):
     x = int(0.06 * (X1 - X0))
     x += int(np.argmax(e[x : int(0.3 * (X1 - X0))]))
     rs_, rx, RU = rule(J, X0, X1, K)
+    if rs_ >= .12:
+        tracked, positions = trace_rule(J, rx, K)
+        if tracked.mean() > .50:
+            rs_ = max(rs_, tracked.mean())
     if rs_ > 0.35:  # a printed rule between the columns decides the place; take the clearest strip beside it
         lo, hi = max(0, rx - x0 - w - int(16 * K)), min(len(e), rx - x0 + int(16 * K))
         if hi > lo:
@@ -104,6 +151,7 @@ def cols(a, l, dpi, old=(), strict=False):
     q = np.convolve(fr, np.ones(int(60 * K)) / int(60 * K), 'same') > 0.8
     body = []
     n = 0
+    trace = None
     if g == rx and rs_ > 0.35:  # two columns wherever the printed rule runs, even if letters touch it
         near = (cs[:, min(cs.shape[1] - 1, rx - x0 + int(9 * K))] - cs[:, max(0, rx - x0 - int(9 * K))]) > 0
         q = np.zeros(len(J), bool)
@@ -120,6 +168,10 @@ def cols(a, l, dpi, old=(), strict=False):
             if v - u >= 100 * K:
                 full = np.where(J[v : v + int(45 * K)].sum(1) > 0)[0]
                 q[max(0, u - int(6 * K)) : min(len(J), v + (int(full[-1]) + 3 if len(full) else 0))] = 1
+        if tracked.sum() >= max(.35 * len(J), .80 * q.sum()) and (
+            len(runs(tracked)) == 1 or tracked.sum() >= q.sum() - 60*K
+        ):
+            q, trace = tracked, positions
     segs = []
     p = 0
     for u, v in runs(q):
@@ -154,8 +206,21 @@ def cols(a, l, dpi, old=(), strict=False):
                     ]
                 body += [((n, k[1], k[2]), L) for k, L in new]
                 continue
-            xa, xb = max(0, xa - (8 if xa == X0 else -int(2 * K))), min(W, xb + (8 if xb == X1 else -int(2 * K)))
-            c = a[max(0, Y0 + u - 6) : Y0 + v + 6, xa:xb]
+            top, bottom = max(0, Y0 + u - 6), min(H, Y0 + v + 6)
+            if trace is None:
+                xa, xb = max(0, xa - (8 if xa == X0 else -int(2 * K))), min(W, xb + (8 if xb == X1 else -int(2 * K)))
+                c = a[top:bottom, xa:xb]
+            else:
+                divider = trace[np.clip(np.arange(top,bottom)-Y0, u, v-1)]
+                left = xa == X0
+                xa = max(0,X0-8) if left else int(divider.min())
+                xb = int(divider.max())+1 if left else min(W,X1+8)
+                c = a[top:bottom, xa:xb].copy()
+                for row, x in zip(c, divider-xa):
+                    if left:
+                        row[max(0,x-round(2*K)):] = 255
+                    else:
+                        row[:x+round(2*K)+1] = 255
             ta = angle(c) if v - u > 600 * K else 0
             bg = int(np.median(c[::5, ::5]))
             r = np.array(Image.fromarray(c).rotate(ta, resample=Image.BICUBIC, fillcolor=bg)) if abs(ta) >= 0.15 else c

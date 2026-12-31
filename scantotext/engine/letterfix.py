@@ -56,17 +56,18 @@ def norm(s):
 
 
 N = {}
-LEX = set()
+EXTRA = set()
 US = set()
 LAT = set()
 
 
 def load():
+    global N
     if not N:
-        N.update(counts())
         US.update(words('english2'))
         LAT.update(words('lat'))
-        LEX.update(US, LAT, words('deu'), words('fra'))
+        EXTRA.update(words('deu'), words('fra'))
+        N = counts()  # read-only shared vocabulary; publish after the sets are ready
 
 
 C = lambda w: N.get(w, [0])[0]
@@ -77,7 +78,9 @@ def known(w):
 
 
 def rare(w):
-    return w not in LEX and (C(w) <= 6 and N.get(w, [0, 0])[1] <= 3 or misread(w))
+    return w not in US and w not in LAT and w not in EXTRA and (
+        C(w) <= 6 and N.get(w, [0, 0])[1] <= 3 or misread(w)
+    )
 
 
 def ligature(old, new):

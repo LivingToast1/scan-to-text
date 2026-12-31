@@ -28,14 +28,17 @@ _L = {}
 
 
 def lexicon(langs):
-    k = tuple(sorted(langs))
+    k = frozenset(langs)
     # A partial dictionary would mark ordinary Spanish in an English/Spanish
     # volume as erroneous. Keep confidence and mixed-digit checks available.
     if NO_DICTIONARY.intersection(k):
         return frozenset()
-    if k not in _L:
-        _L[k] = frozenset(w.lower() for l in k for n in LISTS.get(l, ()) for w in words(n))
-    return _L[k]
+    names = frozenset(n for lang in k for n in LISTS.get(lang, ()))
+    if names not in _L:
+        # Keep references to already lowercase entries rather than copying each string.
+        _L[names] = frozenset(w if w == lower else lower for n in names for w in words(n)
+                              for lower in (w.lower(),))
+    return _L[names]
 
 
 JUNK = {'ct': 'et', 'ctiam': 'etiam', 'tlie': 'the', 'tbe': 'the', 'huie': 'huic'}  # no words in any language read here

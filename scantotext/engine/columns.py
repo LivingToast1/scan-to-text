@@ -258,4 +258,5 @@ def column(img, lang, D=400, modes=((6, 400), (6, 300))):
                 p += 1
         R.append(((0, p, i), l))
     column.patched = n
-    return R
+    from .leaders import mark
+    return mark(R, I, D)
