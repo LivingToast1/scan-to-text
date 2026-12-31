@@ -1,9 +1,10 @@
 """Automatic choice of tools from a few sample pages."""
 
 import collections, re, statistics as st, unicodedata
+from functools import lru_cache
 from .pipeline import Pool, Options, workers, size, languages
 from . import pipeline
-from .tools import DEFAULT, LANGS, TOOLS
+from .tools import DEFAULT, LANGS, LNAME, TOOLS
 
 TOOL_IDS = [t.id for t in TOOLS]
 
@@ -11,13 +12,92 @@ FW = {
     'eng': 'the and of that which with for this not have was from are',
     'lat': 'et in non est ad cum quod qui ut sed esse autem enim quam sunt',
     'deu': 'der die und das nicht ist von den mit sich auch dem',
-    'fra': 'le la les et des est que qui dans une pour pas du',
-    'ita': 'il di che la non per una della con sono del gli',
-    'spa': 'el la de que los las y en por una con del para',
+    'fra': 'le la les et des est que qui dans une pour pas du nous vous aux avec sont cette sur',
+    'ita': 'il di che la non per una della con sono del gli nella dello delle dalla degli nei ogni anche come',
+    'spa': 'el la de que los las y en por una con del para este esta sus como también hay desde',
 }
 FW = {l: set(w.split()) for l, w in FW.items()}
 ALL = 'eng+lat+deu+fra+ita+spa+grc+heb'
 HEBREW = re.compile(r'[א-ת]{2,}')
+GREEK = re.compile('[α-ω]{2,}')
+MODERN = set('που στην στις στον στο για ειναι εχει θα να δεν μια ενα απο μπορει τους'.split())
+ANCIENT = set('γαρ ουν δε τε ουκ ην αυτω εστιν εστι εις'.split())
+# Several distinct markers are needed: spelling alone cannot date a book.
+HISTORICAL = {
+    'enm': set('whan thilke hir hem swich hadde ihesus shal wol wole seyde seith whiche wolde '
+               'sholde shulden ben nat han yow youre knyght certeyn bifore'.split()),
+    'frm': set('cil cilz cist icelui icellui icelle iceluy celuy ceulx dudit cestuy avoit estoit estoient '
+               'estre avoient estois faict faictes roy nostre vostre moy luy feust moult mesme'.split()),
+}
+DISTINCT = {l: s - set().union(*(v for k, v in FW.items() if k != l)) for l, s in FW.items()}
+
+
+def greek_words(words):
+    """Use Greek letters and decomposed marks, including breathing signs and iota subscripts."""
+    count = poly = 0
+    forms = set()
+    for text in words:
+        if not re.search('[Ͱ-Ͽἀ-῿]', text):
+            continue
+        decomposed = unicodedata.normalize('NFD', text)
+        letters = ''.join(c for c in decomposed if c.isalpha())
+        if not GREEK.fullmatch(letters):
+            continue
+        count += 1
+        forms.add(letters)
+        poly += bool(re.search('[\u0300\u0313\u0314\u0342\u0345]', decomposed))
+    return count, poly, len(forms & MODERN), len(forms & ANCIENT)
+
+
+@lru_cache(maxsize=1)
+def latin_terms():
+    """Common Latin forms that are uncommon in the other Latin-script vocabularies."""
+    from .engine.correct import D
+    from .engine.vocab import words
+
+    terms = set(words('lat')[:60000]) - D
+    for language in ('fra', 'ita', 'deu'):
+        terms.difference_update(words(language)[:15000])
+    return terms
+
+
+def latin_passage(tokens, blocks):
+    """Require several distinct Latin forms near one another, not isolated names or dates."""
+    terms = latin_terms()
+    for _, lines in blocks:
+        for _, line in lines:
+            if len(line) == 2 and line[0][0].lower() in ('ad', 'apud', 'cum', 'ex'):
+                if line[1][0].strip('.,;:').lower() in terms:
+                    return True
+    recent = collections.deque(maxlen=7)
+    for token in tokens:
+        recent.append(token if len(token) >= 4 and token in terms else '')
+        if recent[-1] and len(set(recent) - {''}) >= 3:
+            return True
+    return False
+
+
+def german_lines(lines):
+    """Compare the same script-bearing lines without counting English on the same page."""
+    result = []
+    for _, line in lines:
+        tokens = [w[0].strip('.,;:()[]').lower().replace('ſ', 's') for w in line]
+        if len(set(tokens) & FW['deu']) >= 3:
+            result.extend(tokens)
+    return result
+
+
+def better_fraktur(original, alternate, gain):
+    from .engine.vocab import words
+
+    if len(alternate) < 5 or gain < -2:
+        return False
+    if gain > 12:
+        return True
+    if not original or len(original) != len(alternate):
+        return False
+    lexicon = set(words('deu')[:30000])
+    return sum(w in lexicon for w in alternate) > sum(w in lexicon for w in original)
 
 
 def hebrew_words(words):
@@ -58,7 +138,8 @@ def sample(p):
     S = pipeline.S
     pipeline.cool(pipeline.O.maxtemp)
     installed = pipeline.O.langs
-    lang = '+'.join(l for l in ALL.split('+') if l in installed) or installed[0]
+    candidates = ALL if 'grc' in installed else ALL.replace('grc', 'ell')
+    lang = '+'.join(l for l in candidates.split('+') if l in installed) or installed[0]
     g = pipeline.upright(S.render(p, 400), ('clean',), lang.split('+')[0])
     r = dict(page=p, native=S.native(p), stored=S.words(p))
     if g.std() < 4:
@@ -76,6 +157,15 @@ def sample(p):
     W = [w for _, L in pg for _, l in L for w in l]
     hebrew, hint = hebrew_words(W)
     P = [w[0].strip('.,;:()[]"\'').lower() for w in W]
+    greek, poly, modern, ancient = greek_words(P)
+    german = german_lines(line for _, block in pg for line in block)
+    vocabulary = set(P)
+    counts = {l: sum(x in s for x in P) for l, s in FW.items()}
+    if counts['eng'] or counts['ita']:
+        counts['lat'] -= sum(
+            a == 'in' or a == 'et' and b == 'al' or a == 'ad' and b.isdigit()
+            for a, b in zip(P, P[1:] + [''])
+        )
     lines = lambda tag: sum(
         1
         for a_, L in pg
@@ -98,17 +188,20 @@ def sample(p):
         ruled=f[0] if f else 0,
         mark=any(MARK.search(' '.join(w[0] for w in l)) and l[0][3] > 0.9 * a.shape[0] for _, L in pg for _, l in L),
         old=sum(bool(OLD.match(x)) for x in P),
-        shared_in=P.count('in'),
-        lang={l: sum(x in s for x in P) for l, s in FW.items()},
-        greek=sum(bool(re.search('[Ͱ-Ͽἀ-῿]{3}', x)) for x in P),
-        poly=sum(bool(re.search('[ἀ-῿]', x)) for x in P),
+        lang=counts,
+        latin_passage=latin_passage(P, pg),
+        distinct=[l for l, forms in DISTINCT.items() if len(vocabulary & forms) >= 3],
+        historic=[l for l, forms in HISTORICAL.items() if len(vocabulary & forms) >= 3],
+        greek=greek, poly=poly, modern=modern, ancient=ancient,
         hyph=sum(1 for _, L in pg for _, l in L if re.search(r'[a-zà-ÿ]-$', l[-1][0])),
         two=bool(two(m)),
         missed=missed(size(g, 4), scale(pg, t, g, a), 400),
     )
-    if W and r['conf'] < 65 and 'frk' in installed and not hebrew:  # perhaps Fraktur
-        F = [w for _, l in tess(a, 'frk', 3, 300) for w in l]
+    if W and (r['conf'] < 65 or german) and 'frk' in installed and not hebrew and lang != 'frk':
+        alternative = tess(a, 'frk', 3, 300)
+        F = [w for _, l in alternative for w in l]
         r['frk'] = float(np.mean([w[1] for w in F])) if F else 0
+        r['fraktur'] = better_fraktur(german, german_lines(alternative), r['frk'] - r['conf'])
     if not hebrew and r['conf'] < 60 and 'heb' in installed and lang != 'heb':
         F = [w for _, l in tess(a, 'heb', 3, 300) for w in l]
         r['heb'] = float(np.mean([w[1] for w in F])) if F else 0
@@ -180,7 +273,11 @@ def choose(
 
 def decide(R, compare=False, model=False, *, installed=None):
     fallback = installed[0] if installed else 'eng'
-    T = [r for r in R if r['words'] > 40 or hebrew_count(r) >= 3]
+    T = [
+        r for r in R
+        if r['words'] > 40 or hebrew_count(r) >= 3 or r.get('greek', 0) >= 3
+        or r.get('latin_passage') or r.get('fraktur') or r.get('historic') or r.get('distinct')
+    ]
     why = {}
     notes = []
     if any(r.get('hebrew_hint') for r in R) and not any(hebrew_count(r) for r in R):
@@ -262,36 +359,48 @@ def decide(R, compare=False, model=False, *, installed=None):
     for r in T:
         L.update(r['lang'])
     tot = sum(L.values()) or 1
-    frk = [r for r in T if r.get('frk', 0) > r['conf'] + 12]
+    frk = [r for r in T if r.get('fraktur')]
     heb = [count for r in T if (count := hebrew_count(r)) >= 3]
     heb_count = sum(heb)
-    langs = []
-    if len(frk) >= 0.5 * n and not heb:
-        langs = ['frk']
-    else:
-        # a language counts when it leads on a page or holds a real share of all function words
-        lead = collections.Counter(
-            max(r['lang'], key=r['lang'].get) for r in T if sum(r['lang'].values()) >= 0.06 * r['words']
-        )
-        langs = [
-            l
-            for l, x in L.most_common()
-            if x >= 0.15 * tot and lead[l] or lead[l] >= max(1, 0.2 * n) and x >= 0.1 * tot
-        ]
-        # "in" alone is not evidence of a Latin passage in English.
-        latin = L['lat'] - sum(r.get('shared_in', 0) for r in T)
-        if 'eng' in langs and 'lat' not in langs and latin >= 0.02 * W:
-            langs.append('lat')
-        g = sum(r['greek'] for r in T)
+    lead = collections.Counter(
+        max(r['lang'], key=r['lang'].get) for r in T if sum(r['lang'].values()) >= 0.06 * r['words']
+    )
+    distinct = {l for r in T for l in r.get('distinct', [])}
+    langs = [
+        l for l, x in L.most_common()
+        if (x >= 0.15 * tot and lead[l]) or (lead[l] >= max(1, 0.2 * n) and x >= 0.1 * tot)
+        or l in distinct and x >= 0.05 * tot
+    ]
+    latin = L['lat'] - sum(r.get('shared_in', 0) for r in T)
+    latin_note = 'eng' in langs and latin >= 0.02 * W and not set(langs) & {'fra', 'ita', 'spa'}
+    if 'lat' not in langs and (latin_note or any(r.get('latin_passage') for r in T)):
+        langs.append('lat')
+    for base, special in [('eng', 'enm'), ('fra', 'frm'), ('deu', 'frk')]:
+        support = frk if special == 'frk' else [r for r in T if special in r.get('historic', [])]
+        if not support:
+            continue
+        if base in langs and not any(r not in support and base in r.get('distinct', []) for r in T):
+            langs.remove(base)
+        langs.append(special)
+        if special == 'frk':
+            notes.append('The Fraktur reader improved the German text on ' + of(len(frk)) + '.')
+        else:
+            notes.append('Historical spelling suggests ' + LNAME[special] + '. Check the language against the print.')
+    g = sum(r['greek'] for r in T)
+    if g >= max(3, 0.002 * W):
         po = sum(r['poly'] for r in T)
-        if g >= max(3, 0.002 * W):
-            langs.append('grc' if po > 0.1 * g or g < 0.3 * W else 'ell')
-        if heb:
-            langs.insert(0 if heb_count > W / 2 else len(langs), 'heb')
-            notes.append(f'Hebrew script found on {of(len(heb))}. Check vowel points and mixed-language lines.')
-        if not langs:
-            langs = [fallback]
-            notes.append('The language could not be recognised. Choose it by hand.')
+        modern = sum(r.get('modern', 0) for r in T)
+        ancient = sum(r.get('ancient', 0) for r in T)
+        if po > 0.1 * g or ancient > modern or (not modern and g < 0.3 * W):
+            langs.append('grc')
+        else:
+            langs.append('ell')
+    if heb:
+        langs.insert(0 if heb_count > W / 2 else len(langs), 'heb')
+        notes.append(f'Hebrew script found on {of(len(heb))}. Check vowel points and mixed-language lines.')
+    if not langs:
+        langs = [fallback]
+        notes.append('The language could not be recognised. Choose it by hand.')
     missing = [l for l in langs if installed is not None and l not in installed]
     if missing:
         langs = [l for l in langs if l not in missing]
@@ -304,8 +413,8 @@ def decide(R, compare=False, model=False, *, installed=None):
     old = sum(r['old'] for r in T)
     put(
         'oldspelling',
-        'eng' in langs and old >= max(3, 0.003 * W),
-        f'{old} words in old spelling on the sample pages.',
+        'enm' in langs or 'eng' in langs and old >= max(3, 0.003 * W),
+        'Protect Middle English spelling.' if 'enm' in langs else f'{old} words in old spelling on the sample pages.',
         'The spelling is modern.' if 'eng' in langs else 'The text is not in English.',
     )
     put(
@@ -323,7 +432,6 @@ def decide(R, compare=False, model=False, *, installed=None):
         '',
     )
     put('compare', compare, 'You supplied another text.', 'No other text was supplied.')
-    g = sum(r['greek'] for r in T)
     latin_script = set(langs) - {'heb', 'grc', 'ell'}
     put(
         'doublecheck',

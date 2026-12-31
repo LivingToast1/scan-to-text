@@ -16,6 +16,52 @@ def sample(**kwargs):
 
 
 class Selection(unittest.TestCase):
+    def test_greek_accents_and_context(self):
+        import unicodedata
+
+        ancient = 'ἐν ἀρχῇ ἦν λόγος'
+        counts = auto.greek_words(ancient.split())
+        self.assertEqual(counts, auto.greek_words(unicodedata.normalize('NFD', ancient).split()))
+        self.assertEqual(counts[:2], (4, 3))
+        self.assertEqual(auto.greek_words('ένα παιδί που δεν έχει'.split())[:2], (5, 0))
+        self.assertEqual(auto.greek_words('α β γ δ abcλ xψy'.split())[:2], (0, 0))
+        short = sample(words=4, greek=4, poly=3, lang={l: 0 for l in auto.FW})
+        self.assertEqual(auto.decide([short])['langs'], ['grc'])
+        self.assertEqual(auto.decide([sample(greek=6, modern=3)])['langs'], ['eng', 'ell'])
+        self.assertEqual(auto.decide([sample(greek=6, ancient=2)])['langs'], ['eng', 'grc'])
+
+    def test_latin_evidence(self):
+        self.assertTrue(auto.latin_passage('sola fide sola gratia sola scriptura'.split(), []))
+        self.assertFalse(auto.latin_passage('the book was written in ad 1300 by smith et al'.split(), []))
+        self.assertFalse(auto.latin_passage(['verbum'] * 15, []))
+        for phrase, expected in [('Ad fontes.', True), ('Ad 200.', False), ('Ad hoc.', False)]:
+            rows = [('body', [(0, [[w] for w in phrase.split()])])]
+            self.assertEqual(auto.latin_passage(phrase.lower().split(), rows), expected)
+        self.assertEqual(auto.decide([sample(latin_passage=True)])['langs'], ['eng', 'lat'])
+
+    def test_historical_spelling_and_model_availability(self):
+        for modern, historical in [('eng', 'enm'), ('fra', 'frm')]:
+            early = sample(lang={modern: 75, 'eng': 75 if modern == 'eng' else 0}, historic=[historical])
+            result = auto.decide([early])
+            self.assertEqual(result['langs'], [historical])
+            if historical == 'enm':
+                self.assertIn('oldspelling', result['tools'])
+            current = sample(lang=early['lang'], distinct=[modern])
+            self.assertEqual(set(auto.decide([early, current])['langs']), {modern, historical})
+            unavailable = auto.decide([early], installed=(modern,))
+            self.assertIn(historical, unavailable['language_warning'])
+            self.assertEqual(unavailable['langs'], [modern])
+
+    def test_fraktur_requires_evidence(self):
+        common = ['die', 'kinder', 'lesen', 'mit', 'der', 'mutter']
+        self.assertFalse(auto.better_fraktur(common, [], 30))
+        self.assertFalse(auto.better_fraktur(common, common, 0))
+        self.assertTrue(auto.better_fraktur(common + ['lisch'], common + ['tisch'], 0))
+        mixed = sample(lang={'eng': 18, 'deu': 10, 'lat': 0}, distinct=['eng', 'deu'])
+        self.assertEqual(auto.decide([mixed])['langs'], ['eng', 'deu'])
+        self.assertEqual(auto.decide([dict(mixed, fraktur=True)])['langs'], ['eng', 'frk'])
+        self.assertEqual(auto.decide([dict(mixed, frk=100, conf=40)])['langs'], ['eng', 'deu'])
+
     def test_hebrew_marks_and_noise(self):
         tokens = ['שָׁלוֹם', '\u200fבָּרָא\u200e', 'אֵת', 'שָׁלוֹם']
         self.assertEqual(auto.hebrew_words([[w, 88] for w in tokens]), (4, False))
