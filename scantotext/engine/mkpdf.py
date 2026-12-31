@@ -26,6 +26,9 @@ def paras(pg, join=True):
     """-> [(tag,[paragraph])] with line-end hyphens closed"""
     out = []
     for tag, L in pg:
+        if tag == 'layer':
+            out.append((tag, [' '.join(w[0] for w in line) for _, line in L]))
+            continue
         P = []
         pk = None
         cur = ''

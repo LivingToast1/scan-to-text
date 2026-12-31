@@ -2,7 +2,7 @@
 
 import base64, io, json, os, pickle, shutil, threading, time, traceback
 from . import __version__
-from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS
+from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS, LEVELS, PACE, DEPENDS
 from .source import Source, ScanError, parse_pages
 
 
@@ -39,6 +39,7 @@ class App:
     # ---- called from the window
     def info(s, a):
         from .model import ABOUT, FILES, PAGE
+        from . import perplexity as X, clean as C
 
         s.restore()
         return dict(
@@ -48,9 +49,14 @@ class App:
             groups=GROUPS,
             langs=LANGS,
             default=DEFAULT,
+            levels=[l._asdict() for l in LEVELS],
+            pace=sorted(PACE),
+            depends=sorted(DEPENDS),
             help=HELP,
             model=s.modelname(),
             scan=s.scan(),
+            clean=dict(title=C.TITLE, about=C.ABOUT, colours=C.COLOURS),
+            pplx=dict(title=X.TITLE, cost=X.COST, sent=X.SENT, again=X.AGAIN, prompt=X.PROMPT),
         )
 
     def scan(s):
@@ -426,6 +432,39 @@ class App:
 
         export(s.r, a['path'], 'hyphens' in s.opt.tools, s.src.paths)
         return True
+
+    def cleanfile(s, a=None):
+        return os.path.join(os.path.dirname(s.kept()), 'clean-copy.pdf')
+
+    def clean(s, a):
+        """a copy without text waits in the app's own space until the window has asked where to save it"""
+        from .clean import save
+
+        P = parse_pages(a.get('pages', ''), s.src.n)
+
+        def f():
+            e = save(s.src, s.cleanfile(), P, a['colour'], progress=s.tick, cancel=s.cancel, maxtemp=0, title=s.name)
+            return dict(kind='clean', pages=len(P) - len(e), failed=sorted(e))
+
+        return s._go('Starting', f)
+
+    def perplexity(s, a):
+        """scan and text for Perplexity: separate files, or one .zip where only one can be passed on"""
+        from . import perplexity as X
+
+        shutil.rmtree(a['dir'], ignore_errors=True)
+        os.makedirs(a['dir'])
+        P = X.files(s.r, s.src, 'hyphens' in s.opt.tools, a['dir'])
+        w = X.large(P)
+        if w:
+            shutil.rmtree(a['dir'], ignore_errors=True)
+            raise ScanError(w)
+        if a.get('zip'):
+            z = os.path.join(a['dir'], os.path.basename(os.path.dirname(P[0])) + '.zip')
+            X.packed(P, z)
+            shutil.rmtree(os.path.dirname(P[0]))
+            return [z]
+        return P
 
 
 A = App()

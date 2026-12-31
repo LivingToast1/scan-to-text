@@ -284,18 +284,19 @@ public class Main extends Activity {
                                 new Intent(Intent.ACTION_CREATE_DOCUMENT)
                                         .addCategory(Intent.CATEGORY_OPENABLE)
                                         .setType(
-                                                ext.equals(".pdf")
+                                                !ext.equals(".odt")
                                                         ? "application/pdf"
                                                         : "application/vnd.oasis.opendocument.text")
-                                        .putExtra(Intent.EXTRA_TITLE, name + " text" + ext),
+                                        .putExtra(Intent.EXTRA_TITLE, ext.equals(".clean") ? name + " clean.pdf" : name + " text" + ext),
                                 SAVE);
                     });
         }
 
-        /** opens a page of the model in the web browser; the app itself has no network access */
+        /** opens a page of the model, or Perplexity, in the web browser; the app itself has no network access */
         @JavascriptInterface
         public void browse(String url) {
-            if (!url.startsWith("https://huggingface.co/")) return;
+            if (!url.startsWith("https://huggingface.co/")
+                    && !url.equals("https://www.perplexity.ai/computer")) return;
             runOnUiThread(
                     () -> {
                         try {
@@ -303,6 +304,59 @@ public class Main extends Activity {
                         } catch (android.content.ActivityNotFoundException e) {
                             fail("No web browser was found. The address is: " + url);
                         }
+                    });
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            runOnUiThread(() -> clip(text));
+        }
+
+        /** whether the explanation before a check by Perplexity was switched off */
+        @JavascriptInterface
+        public boolean quiet() {
+            return getPreferences(MODE_PRIVATE).getBoolean("perplexity", false);
+        }
+
+        @JavascriptInterface
+        public void beQuiet(boolean on) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("perplexity", on).apply();
+        }
+
+        /** scan and text go to the Perplexity app; without it, into a .zip for its web page */
+        @JavascriptInterface
+        public void perplexity(String name, String prompt) {
+            runOnUiThread(
+                    () -> {
+                        clip(prompt);
+                        if (!hand(null, null)) {
+                            saveExt = ".zip";
+                            go(
+                                    new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                            .addCategory(Intent.CATEGORY_OPENABLE)
+                                            .setType("application/zip")
+                                            .putExtra(
+                                                    Intent.EXTRA_TITLE,
+                                                    name + " for Perplexity.zip"),
+                                    SAVE);
+                            return;
+                        }
+                        js("copying('the files for Perplexity',0,0)");
+                        pool.execute(
+                                () -> {
+                                    try {
+                                        ArrayList<Uri> U = new ArrayList<>();
+                                        for (File f : handover(!several())) U.add(Photos.uri(f));
+                                        runOnUiThread(
+                                                () -> {
+                                                    js("$('msg').hidden=true");
+                                                    if (!hand(U, prompt))
+                                                        fail("The Perplexity app did not open.");
+                                                });
+                                    } catch (Throwable e) {
+                                        fail(e.getMessage() == null ? e.toString() : e.getMessage());
+                                    }
+                                });
                     });
         }
 
@@ -336,6 +390,64 @@ public class Main extends Activity {
         public void finished(String title, String text) {
             if (!hasWindowFocus()) Work.tell(Main.this, title, text);
         }
+    }
+
+    static final String PPLX = "ai.perplexity.app.android";
+
+    void clip(String text) {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("Scan to Text", text));
+    }
+
+    /** whether the Perplexity app takes more than one file at a time */
+    boolean several() {
+        return new Intent(Intent.ACTION_SEND_MULTIPLE)
+                        .setPackage(PPLX)
+                        .setType("*/*")
+                        .resolveActivity(getPackageManager())
+                != null;
+    }
+
+    /** gives files to the Perplexity app; without files, only tells whether it is there */
+    boolean hand(ArrayList<Uri> U, String prompt) {
+        boolean many = several();
+        Intent i =
+                new Intent(many ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND)
+                        .setPackage(PPLX)
+                        .setType(many ? "*/*" : "application/zip");
+        if (i.resolveActivity(getPackageManager()) == null) return false;
+        if (U == null) return true;
+        if (many) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, U);
+        else i.putExtra(Intent.EXTRA_STREAM, U.get(0));
+        ClipData c = ClipData.newRawUri("", U.get(0));
+        for (int k = 1; k < U.size(); k++) c.addItem(new ClipData.Item(U.get(k)));
+        i.setClipData(c);
+        i.putExtra(Intent.EXTRA_TEXT, prompt);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        for (Uri u : U) grantUriPermission(PPLX, u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(i);
+            return true;
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /** writes the files for Perplexity into the cache; the previous ones are removed */
+    List<File> handover(boolean zip) throws Exception {
+        JSONObject j =
+                new JSONObject(
+                        call(
+                                "perplexity",
+                                new JSONObject()
+                                        .put("dir", Photos.out(this).getPath())
+                                        .put("zip", zip)
+                                        .toString()));
+        if (j.has("error")) throw new IOException(j.getString("error"));
+        List<File> F = new ArrayList<>();
+        JSONArray a = j.getJSONArray("ok");
+        for (int k = 0; k < a.length(); k++) F.add(new File(a.getString(k)));
+        return F;
     }
 
     void go(Intent i, int what) {
@@ -614,21 +726,30 @@ public class Main extends Activity {
     void save(Uri u) {
         pool.execute(
                 () -> {
+                    boolean zip = saveExt.equals(".zip");
                     File f = new File(getCacheDir(), "export" + saveExt);
                     try {
-                        JSONObject j =
-                                new JSONObject(
-                                        call(
-                                                "export",
-                                                new JSONObject()
-                                                        .put("path", f.getPath())
-                                                        .toString()));
-                        if (j.has("error")) throw new IOException(j.getString("error"));
+                        if (zip) f = handover(true).get(0);
+                        else if (saveExt.equals(".clean"))
+                            f = new File(new JSONObject(call("cleanfile", "{}")).getString("ok"));
+                        else {
+                            JSONObject j =
+                                    new JSONObject(
+                                            call(
+                                                    "export",
+                                                    new JSONObject()
+                                                            .put("path", f.getPath())
+                                                            .toString()));
+                            if (j.has("error")) throw new IOException(j.getString("error"));
+                        }
                         try (InputStream i = new FileInputStream(f);
                                 OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
                             copy(i, o, null, 0);
                         }
-                        js("copied(" + SAVE + ",null," + JSONObject.quote(about(u)[0]) + ")");
+                        js(
+                                (zip ? "handed(" : "copied(" + SAVE + ",null,")
+                                        + JSONObject.quote(about(u)[0])
+                                        + ")");
                     } catch (Throwable e) {
                         fail(e.getMessage() == null ? e.toString() : e.getMessage());
                     } finally {

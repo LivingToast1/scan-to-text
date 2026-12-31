@@ -168,6 +168,18 @@
         background: var(--bg);
         color: var(--ink);
       }
+      input[type='range'] {
+        width: 100%;
+        height: 44px;
+        margin: 0;
+        accent-color: var(--blue);
+      }
+      .ends {
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+        margin-bottom: 6px;
+      }
       .tabs {
         display: flex;
         border-bottom: 1px solid var(--line);
@@ -303,6 +315,20 @@
         text-align: center;
         padding-top: 18vh;
       }
+      #pprompt {
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+        max-height: 38vh;
+        overflow: auto;
+        user-select: text;
+      }
       .note {
         color: var(--dim);
       }
@@ -389,6 +415,27 @@
       <header><h1>Set up a local model</h1></header>
       <main id="setupin"></main>
       <footer><span class="g"></span><button id="setupno">Not now</button></footer>
+    </div>
+    <div class="over" id="pplx" hidden>
+      <header><h1>Check with Perplexity</h1></header>
+      <main id="pplxin">
+        <p><b id="pcost"></b></p>
+        <p id="psent"></p>
+        <div class="row" style="padding: 0; border: 0">
+          <b id="plab">Prompt for the chat</b><span class="g"></span><button id="pcopy">Copy</button>
+        </div>
+        <pre id="pprompt" tabindex="0" aria-labelledby="plab"></pre>
+        <p class="note">
+          The Perplexity app receives the files. Paste the prompt there if it is missing, then send. Without the app you
+          save one .zip and attach it on the web page that opens.
+        </p>
+        <label style="display: flex; gap: 10px; align-items: center"
+          ><input type="checkbox" id="pagain" /><span id="pagaint"></span
+        ></label>
+      </main>
+      <footer>
+        <button id="pcancel">Cancel</button><span class="g"></span><button class="go" id="pgo">Open Perplexity</button>
+      </footer>
     </div>
     <div class="over" id="rev" hidden>
       <header>
@@ -478,7 +525,7 @@
         document.documentElement.style.setProperty('--bot', b + 'px');
       }
       function back() {
-        for (const i of ['msg', 'setup', 'shots', 'rev', 'help'])
+        for (const i of ['msg', 'setup', 'pplx', 'shots', 'rev', 'help'])
           if (!$(i).hidden) {
             $(i).hidden = true;
             i == 'rev' && show();
@@ -514,6 +561,28 @@
         s.append(
           el('h2', { textContent: 'Pages' }),
           el('input', { type: 'text', id: 'pages', placeholder: 'All, or for example 1-20,35' }),
+        );
+        s.append(
+          el('h2', { textContent: 'Speed and accuracy' }),
+          el(
+            'div',
+            { className: 'card', style: 'padding: 12px 14px' },
+            el('input', {
+              type: 'range',
+              id: 'pace',
+              min: 1,
+              max: I.levels.length,
+              step: 1,
+              ariaLabel: 'Speed and accuracy',
+              oninput() {
+                const L = I.levels[$('pace').value - 1].tools;
+                for (const t of I.pace) $('t_' + t).checked = L.includes(t);
+                paceNow();
+              },
+            }),
+            el('div', { className: 'ends' }, el('span', { textContent: 'Speed' }), el('span', { textContent: 'Accuracy' })),
+            el('small', { id: 'pacenote' }),
+          ),
         );
         s.append(el('h2', { textContent: 'Languages: choose only those on the pages' }));
         const lc = el('div', { className: 'card' });
@@ -585,6 +654,8 @@
           }
           s.append(c);
         }
+        for (const t of I.pace) $('t_' + t).addEventListener('change', paceNow);
+        paceNow();
         const h = $('helpin');
         h.replaceChildren(
           el('button', { textContent: 'Set up a local model', style: 'width:100%', onclick: setup }),
@@ -611,6 +682,16 @@
               );
           h.append(c);
         }
+      }
+      function paceNow() {
+        // the slider follows the switches
+        const k = I.levels.findIndex((l) => I.pace.every((t) => I.depends.includes(t) || $('t_' + t).checked == l.tools.includes(t))),
+          l = I.levels[k];
+        if (l) $('pace').value = k + 1;
+        $('pace').ariaValueText = l ? l.name : 'Mixed selection';
+        $('pacenote').textContent = l
+          ? l.name + '. ' + l.summary
+          : 'A mixed selection of tools. Move the slider to replace it.';
       }
       function setup() {
         const m = $('setupin'),
@@ -830,7 +911,8 @@
         $('tabs').hidden = !o;
         $('foot').hidden = !o || busy;
         $('busy').hidden = !busy;
-        $('bcheck').hidden = $('bexp').hidden = !result;
+        $('bcheck').hidden = !result;
+        $('bexp').hidden = !o;
         $('bopen').disabled = busy;
         $('set').inert = busy;
         $('bconv').className = result ? '' : 'go';
@@ -906,12 +988,21 @@
             $('w_' + t.id).textContent = e.reasons[t.id] || t.summary;
           }
           for (const [l] of I.langs) $('l_' + l).checked = e.langs.includes(l);
+          paceNow();
           $('notes').textContent = [
             e.tools.length + ' tools chosen. The reasons stand under each tool.',
             ...e.notes,
           ].join('\n');
           $('set').scrollTop = 0;
           return;
+        }
+        if (e.kind == 'clean') {
+          const t = `Pages cleaned: ${e.pages}.` + (e.failed.length ? ` These could not be read and are left out: ${e.failed.join(', ')}.` : '');
+          host.finished('Scan to Text has finished', t);
+          return say(t, [
+            ['Close', null],
+            ['Save', () => host.save('.clean', I.scan.name)],
+          ]);
         }
         if (e.kind == 'stopped') {
           result && show();
@@ -1001,17 +1092,57 @@
         say('Check the finished text', B);
       };
       $('bexp').onclick = () =>
-        say('Save the text as', [
-          ['Close', null],
-          ['OpenDocument (.odt)', () => host.save('.odt', I.scan.name)],
-          ['PDF', () => host.save('.pdf', I.scan.name)],
-        ]);
+        result
+          ? say('Save the text, or have it checked', [
+              ['Close', null],
+              [I.clean.title, cleanCopy],
+              ['Check with Perplexity', perplexity],
+              ['OpenDocument (.odt)', () => host.save('.odt', I.scan.name)],
+              ['PDF', () => host.save('.pdf', I.scan.name)],
+            ])
+          : cleanCopy();
+      function cleanCopy() {
+        const go = (c) => () => begin('clean', { pages: $('pages').value, colour: c });
+        say(
+          I.clean.title + '\n\n' + I.clean.about + '\n\n' + I.clean.colours.map((c) => c[1] + ': ' + c[2]).join('\n'),
+          [['Cancel', null], ...I.clean.colours.map((c) => [c[1], go(c[0])]).reverse()],
+        );
+      }
       for (const b of $('tabs').children) b.onclick = () => pick(b.dataset.t);
       for (const b of document.querySelectorAll('[data-close]'))
         b.onclick = () => {
           $(b.dataset.close).hidden = true;
           b.dataset.close == 'rev' && show();
         };
+      function perplexity(always) {
+        if (always !== true && host.quiet()) return host.perplexity(I.scan.name, I.pplx.prompt);
+        $('pcost').textContent = I.pplx.cost;
+        $('psent').textContent = I.pplx.sent;
+        $('pprompt').textContent = I.pplx.prompt;
+        $('pagaint').textContent = I.pplx.again;
+        $('pagain').checked = host.quiet();
+        $('pcopy').textContent = 'Copy';
+        $('pplx').hidden = false;
+        $('pplxin').scrollTop = 0;
+      }
+      $('pcopy').onclick = () => {
+        host.copy(I.pplx.prompt);
+        $('pcopy').textContent = 'Copied';
+      };
+      $('pcancel').onclick = () => ($('pplx').hidden = true);
+      $('pgo').onclick = () => {
+        host.beQuiet($('pagain').checked);
+        $('pplx').hidden = true;
+        host.perplexity(I.scan.name, I.pplx.prompt);
+      };
+      function handed(n) {
+        const B = [
+          ['Close', null],
+          ['Open Perplexity', () => host.browse('https://www.perplexity.ai/computer')],
+        ];
+        if (host.quiet()) B.splice(1, 0, ['Show notice', () => perplexity(true)]);
+        say(`Saved ${n}. The prompt is copied. On the web page, attach this file, paste the prompt and send.`, B);
+      }
       function copying(n, a, z) {
         say('Copying ' + n + (z ? ` (${Math.round((100 * a) / z)} %)` : ''), []);
       }
@@ -1046,7 +1177,7 @@
       // only the uppermost sheet can be reached by touch, keyboard and screen reader
       const layer = () => {
         let top = null;
-        for (const i of ['help', 'shots', 'setup', 'rev', 'msg']) if (!$(i).hidden) top = $(i);
+        for (const i of ['help', 'shots', 'setup', 'pplx', 'rev', 'msg']) if (!$(i).hidden) top = $(i);
         for (const e of document.body.children) e.inert = (!!top && e != top) || (e.id == 'set' && !!busy);
       };
       new MutationObserver(layer).observe(document.body, {

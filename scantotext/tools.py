@@ -98,7 +98,7 @@ TOOLS = [
         'clean',
         'Clean up signs and stray marks',
         'Removes specks read as letters and mends common sign errors.',
-        'Drops low-confidence lines without any real word, usually the shadow at the page edge. Mends double quotation marks, the section sign, the long s, and æ in common Latin words.',
+        'Drops low-confidence lines without any real word, usually the shadow at the page edge. Mends double quotation marks, the section sign, the long s, and æ in common Latin words. Puts each item of a list on its own line, reads light print on dark ground, and leaves out letters "read" from a picture.',
         'Nearly every scan.',
         'When you need every mark exactly as first read.',
         'Accuracy',
@@ -148,6 +148,34 @@ GROUPS = [
     ('Checking', 'Tools that check the finished text'),
 ]
 DEFAULT = ['straighten', 'repair', 'clean', 'hyphens']
+Level = namedtuple('Level', 'name summary tools')
+LEVELS = [  # from fastest to most accurate; each sets the switches in PACE and leaves the others alone
+    Level('Fastest', 'One plain reading. For a quick look at a clean, level scan.', ('hyphens',)),
+    Level('Fast', 'Also levels crooked pages and removes stray marks.', ('straighten', 'clean', 'hyphens')),
+    Level('Balanced', 'Also finds skipped print and reads it again.', tuple(DEFAULT)),
+    Level('Accurate', 'Also corrects clear misreadings in English and Latin.', (*DEFAULT, 'letters')),
+    Level(
+        'Most accurate',
+        'Also reads in high resolution and checks every doubtful word again. For text you mean to quote or publish.',
+        (*DEFAULT, 'fine', 'letters', 'doublecheck'),
+    ),
+]
+DEPENDS = {'straighten', 'fine'}  # whether these are worth their time depends on the scan
+PACE = {'straighten', 'fine', 'repair', 'clean', 'hyphens', 'letters', 'doublecheck'}
+
+
+def paced(tools, level):
+    """the tools with those that decide speed set as in the level (1 to 5)"""
+    on = set(tools) - PACE | set(LEVELS[level - 1].tools)
+    return [t.id for t in TOOLS if t.id in on]
+
+
+def level(tools):
+    """the level (1 to 5) these tools amount to, or 0 for a selection of one's own"""
+    on = set(tools) & PACE - DEPENDS
+    return next((i for i, l in enumerate(LEVELS, 1) if on == set(l.tools) - DEPENDS), 0)
+
+
 LANGS = [
     ('eng', 'English'),
     ('enm', 'English, before 1500'),
@@ -177,6 +205,10 @@ HELP = [
         'The program reads up to eight pages spread through the scan and measures slope, columns, margins, type size, language and spelling. It then switches on the tools that these pages call for and says why. Pages of an unusual kind, such as an index at the end, may be missed: look at the choice before you convert.',
     ),
     (
+        'Speed and accuracy',
+        'The slider has five settings. Each one sets the tools that decide how long a conversion takes and leaves the layout tools and languages alone. You can still change any switch afterwards; the slider then says that the selection is mixed. The middle setting is the usual one.',
+    ),
+    (
         'Languages',
         'Choose only the languages that are really on the pages. Each further language makes reading slower and adds errors. For Fraktur type choose "German in Fraktur type". Hebrew inside English or Latin pages is read poorly.',
     ),
@@ -189,6 +221,14 @@ HELP = [
         '"Double-check and fix" and "Confirm with a local model" can be switched on before a conversion, or started afterwards from the "Check" menu. Use both for the best result: a word on which the two agree is settled, and only the rest is left for you. "Review doubtful words" shows each open word in the scan; type what is printed and press "Change", or "Keep". Nothing is exported until you export it, so check first.',
     ),
     (
+        'Clean copy without text',
+        'Under "Export", as soon as a scan is open. It saves the pages as pictures in a PDF: straightened, and with perspective and shadows taken out of photographs. No text is read, so the file cannot be searched. Grey is right for most books, colour for plates and maps, black and white for the smallest file. The field "Pages" decides which pages are saved.',
+    ),
+    (
+        'Check with Perplexity',
+        'Under "Export". The program saves the converted pages of the scan, the text and any doubtful words in a new folder and copies a prompt that explains the check. It then opens the Perplexity app or, if there is none, its web page. On a computer you attach the files yourself; on Android the app receives them. You need a Perplexity account, and a check can use a substantial amount of credits. Look over the changes it reports: it can make mistakes too. If you switched the notice off, "Show notice" in the message after saving brings it back.',
+    ),
+    (
         'Getting a local model',
         'The program has no access to the network, so your web browser fetches the model, once. Press "Set up" beside "Local model": the page that opens has the download buttons and the steps for pointing the program at the files. The suggested model is GLM-OCR (1.4 GB in two files, MIT licence). Other picture-reading models for llama.cpp may work but were not tested. About 3 GB of free memory is needed. A graphics card makes it faster.',
     ),
@@ -198,6 +238,6 @@ HELP = [
     ),
     (
         'Privacy',
-        'Everything happens on this computer. The program has no access to the network, and never changes the scan. A local model runs on this computer too.',
+        'Everything happens on this computer. The program has no access to the network, and never changes the scan. A local model runs on this computer too. The one exception is your own choice: files you hand to Perplexity are sent to that service.',
     ),
 ]

@@ -1,8 +1,12 @@
 # Scan to Text
 
-Turns scanned books into text you can search and copy. It saves a PDF, an ODT or a plain text file, and the scan itself is never changed. Everything is read on your own computer or phone, so nothing gets uploaded.
+Turns scanned books into text you can search and copy. It saves a PDF, an ODT or a plain text file, and the scan itself is never changed. Everything is read on your own computer or phone. Nothing gets uploaded unless you choose to have Perplexity check it (see below).
 
 It was made for old theology books, which tend to have small type in two columns, margin notes, and Latin or Greek in the middle of an English sentence. Modern books are a lot easier.
+
+Convert checks each PDF page for text. It keeps that text if it agrees closely with a quick reading of the page image. Otherwise it reads the page at the selected setting. When saving a text PDF, it checks the copied words and punctuation again, ignoring layout and spacing. An exact copy can still contain mistakes from the original scan.
+
+On the command line, use `--force-ocr` to ignore existing text. The `--json` report lists copied pages under `extracted` and those checked after PDF export under `verified_pdf_text`.
 
 ## Installing
 
@@ -12,13 +16,13 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.3.1_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.4.0_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
 On other systems, or older ones, use the Flatpak:
 
-    flatpak install --user ScanToText-1.3.0-x86_64.flatpak
+    flatpak install --user ScanToText-1.4.0-x86_64.flatpak
     flatpak run local.scantotext.ScanToText
 
 This also downloads the GNOME 51 runtime from Flathub if you don't have it.
@@ -31,7 +35,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.3.1-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.4.0-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
@@ -43,7 +47,15 @@ Open a scan, press "Choose tools for me", then Convert. When it's done, press Ex
 
 Check the result against the scan before you quote from it. There will be mistakes, and more of them in Latin and Greek.
 
+The slider has five settings, from fastest to most accurate. The middle one is right for most books. On clean print they differ by a fraction of a percent, and the last one takes about twice as long as the middle one. You can still switch each tool on or off yourself.
+
+Flyers and posters work if the lettering is ordinary print, including white text on a dark background. Lists keep one item per line. A picture with no text in it gives "No text recognised".
+
 Photos of pages work too. Take one page per photo, from straight above, with decent light. Slanted or curved pages get straightened out, and a strip of the facing page is cut off. Blurry photos come out badly, words that disappear into the binding are often wrong, and it can't split a photo of an open book into two pages. The Android app can take the photos itself.
+
+### Only a clean copy
+
+If you don't need text, Export has "Clean copy without text", which works as soon as a scan is open. It straightens the pages, takes perspective and shadows out of photos, and saves them as pictures in a PDF. You can't search that PDF. Grey suits most books, colour is for maps and plates, and black and white gives the smallest file but ruins photographs.
 
 ## Fixing mistakes
 
@@ -56,8 +68,16 @@ You can also have a second program, GLM-OCR, read the same lines and see where t
 
 The app shows you how to add them when you first open it. GLM-OCR likes to modernise old spelling and is bad at Greek. When both programs agree they can still both be wrong.
 
+### Checking with Perplexity
+
+Export, then "Check with Perplexity", saves the scan, the text and a list of doubtful words, and opens the Perplexity app, or the website if you don't have the app. A window shows a prompt to copy first. On Android the files go straight to the app. On a computer you attach them yourself, because the desktop app has no documented way to receive files.
+
+The files leave your device when you do this, and a long book can use a lot of Perplexity credits.
+
 ## Known problems
 
+- Handwriting and hand-drawn poster lettering mostly don't work.
+- A page of tables or engravings can take several seconds more than plain text.
 - Hebrew doesn't work.
 - Fraktur is full of errors.
 - Small Greek footnotes and raised note numbers are often wrong.
@@ -70,9 +90,10 @@ The app shows you how to add them when you first open it. GLM-OCR likes to moder
     scan-to-text convert book.pdf --auto -o book.odt -o book_text.pdf
     scan-to-text convert book.pdf --tools columns,letters,hyphens --lang eng+lat --pages 1-20 -o part.txt
     scan-to-text convert book.pdf --auto --with doublecheck --model MODELFOLDER --confirm-lines 60 --review open.tsv -o book.odt
+    scan-to-text convert book.pdf --mode image --color-mode bw -o clean.pdf
     scan-to-text tools
 
-`--work FOLDER` lets you stop a long book and pick it up later. `--json` prints a report.
+`--work FOLDER` lets you stop a long book and pick it up later. `--json` prints a report. `--mode image` makes the clean copy, as `.pdf` or as a `.zip` of pictures, and doesn't need Tesseract; `--color-mode` is `gray`, `color` or `bw`.
 
 Exit codes: 0 is fine, 1 means some pages failed, 2 is a bad command or a file it can't read, 3 means it was stopped.
 

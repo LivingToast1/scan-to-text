@@ -2,7 +2,7 @@
 
 import argparse, json, os, sys, threading
 from . import __version__
-from .tools import TOOLS, LANGS, DEFAULT, BY
+from .tools import TOOLS, LANGS, DEFAULT, BY, LEVELS, paced
 
 
 def main(argv=None):
@@ -24,10 +24,30 @@ def main(argv=None):
     c = s.add_parser('convert', help='convert a scan')
     common(c)
     c.add_argument(
-        '-o', '--output', action='append', required=True, help='.pdf, .odt or .txt; may be given more than once'
+        '-o',
+        '--output',
+        action='append',
+        required=True,
+        help='.pdf, .odt or .txt (--mode image: .pdf or .zip); may be given more than once',
     )
+    c.add_argument(
+        '--mode',
+        choices=('ocr', 'image'),
+        default='ocr',
+        help='image: a cleaned copy of the pages, no text recognition',
+    )
+    c.add_argument('--color-mode', choices=('gray', 'color', 'bw'), default='gray', help='with --mode image')
+    c.add_argument('--dpi', type=int, default=300, help='with --mode image: highest resolution')
+    c.add_argument('--quality', type=int, default=85, help='with --mode image: of the JPEG pictures, 20 to 95')
     c.add_argument('--auto', action='store_true', help='choose tools and languages from sample pages')
+    c.add_argument('--force-ocr', action='store_true', help='ignore any embedded PDF text')
     c.add_argument('--tools', help='comma-separated tool names; see "tools"')
+    c.add_argument(
+        '--level',
+        type=int,
+        choices=range(1, len(LEVELS) + 1),
+        help='1 (fastest) to 5 (most accurate): sets the tools that decide speed',
+    )
     c.add_argument('--with', dest='plus', default='', help='tools to add')
     c.add_argument('--without', default='', help='tools to leave out')
     c.add_argument('--lang', help='languages, for example eng+lat')
@@ -56,7 +76,12 @@ def main(argv=None):
         if o.json:
             print(
                 json.dumps(
-                    dict(tools=[t._asdict() for t in TOOLS], default=DEFAULT, languages=dict(LANGS)),
+                    dict(
+                        tools=[t._asdict() for t in TOOLS],
+                        default=DEFAULT,
+                        levels=[l._asdict() for l in LEVELS],
+                        languages=dict(LANGS),
+                    ),
                     ensure_ascii=False,
                     indent=1,
                 )
@@ -64,6 +89,9 @@ def main(argv=None):
         else:
             for t in TOOLS:
                 print(f'{t.id:12} {t.name}. {t.summary}\n{"":13}Best for: {t.best}')
+            print('\nLevels, for --level:')
+            for i, l in enumerate(LEVELS, 1):
+                print(f'{i} {l.name}. {l.summary} ({",".join(l.tools)})')
             print('\nLanguages: ' + ', '.join(f'{k} ({v})' for k, v in LANGS))
         return 0
     from .source import Source, ScanError, parse_pages
@@ -81,7 +109,11 @@ def main(argv=None):
         ls = lambda x: [i.strip() for i in x.split(',') if i.strip()]
         if o.cmd == 'convert':
             for f in o.output:
-                if os.path.splitext(f)[1].lower() not in ('.pdf', '.odt', '.txt'):
+                if o.mode == 'image':
+                    from .clean import check
+
+                    check(f, o.color_mode, o.dpi, o.quality)
+                elif os.path.splitext(f)[1].lower() not in ('.pdf', '.odt', '.txt'):
                     raise ScanError(f'Output must end in .pdf, .odt or .txt: {f}')
                 if os.path.exists(f) and not o.force:
                     raise ScanError(f'{f} exists already. Use --force to replace it.')
@@ -100,8 +132,10 @@ def main(argv=None):
                     texts.append(h.read())
         src = Source(o.scan, o.password)
         P = parse_pages(o.pages, src.n)
+        if o.cmd == 'convert' and o.mode == 'image':
+            return image(o, src, P, ls, prog, say)
         ch = None
-        if o.cmd == 'suggest' or o.auto or not o.tools:
+        if o.cmd == 'suggest' or o.auto or not o.tools and not o.level:
             from .auto import choose
 
             ch = choose(
@@ -119,7 +153,9 @@ def main(argv=None):
                 for x in ch['notes']:
                     print('Note: ' + x)
             return 0
-        T = ls(o.tools) if o.tools else ch['tools']
+        T = ls(o.tools) if o.tools else ch['tools'] if ch else []
+        if o.level:
+            T = paced(T, o.level)
         T = [
             t.id
             for t in TOOLS
@@ -130,7 +166,17 @@ def main(argv=None):
         say('Tools: ' + ', '.join(T) + '; languages: ' + '+'.join(L))
         r = convert(
             src,
-            Options(tuple(T), tuple(L), tuple(P), tuple(texts), o.workers, o.model or '', o.confirm_lines, o.max_temp),
+            Options(
+                tuple(T),
+                tuple(L),
+                tuple(P),
+                tuple(texts),
+                o.workers,
+                o.model or '',
+                o.confirm_lines,
+                maxtemp=o.max_temp,
+                force_ocr=o.force_ocr,
+            ),
             prog,
             threading.Event(),
             o.work,
@@ -157,6 +203,8 @@ def main(argv=None):
             words=r.notes['words'],
             letters_corrected=r.notes['letters'],
             pages_repaired=r.notes['repaired'],
+            extracted=r.notes['extracted'],
+            verified_pdf_text=r.notes.get('layer_verified', []),
             pages_to_check=r.notes['check'],
             failed=r.errors,
             comparison={k: v for k, v in r.notes['stats'].items() if k in ('fixed', 'texts_used', 'texts_unused')},
@@ -191,3 +239,53 @@ def main(argv=None):
     except (KeyboardInterrupt, Cancelled):
         print('Stopped.', file=sys.stderr)
         return 3
+
+
+def image(o, src, P, ls, prog, say):
+    """convert --mode image"""
+    from .clean import save
+    from .source import ScanError
+
+    used = [
+        n
+        for n, v in (
+            ('--auto', o.auto),
+            ('--force-ocr', o.force_ocr),
+            ('--level', o.level),
+            ('--with', o.plus),
+            ('--lang', o.lang),
+            ('--compare', o.compare),
+            ('--model', o.model),
+            ('--review', o.review),
+            ('--work', o.work),
+        )
+        if v
+    ]
+    bad = [t for t in ls(o.tools or '') if t != 'straighten']
+    if used or bad:
+        raise ScanError('Not for --mode image, which reads no text: ' + ', '.join(used + bad))
+    T = [t for t in (ls(o.tools) if o.tools else ['straighten']) if t not in ls(o.without)]
+    for f in o.output:
+        E = save(
+            src,
+            f,
+            P,
+            o.color_mode,
+            'straighten' in T,
+            o.dpi,
+            o.quality,
+            prog,
+            None,
+            o.workers,
+            o.max_temp,
+            o.title or '',
+        )
+        say('Written: ' + f)
+    rep = dict(mode='image', tools=T, color_mode=o.color_mode, pages=len(P) - len(E), failed=E, output=o.output)
+    if o.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        print(f'{rep["pages"]} pages cleaned, no text read.')
+        for p, e in E.items():
+            print(f'Page {p} failed: {e}')
+    return 1 if E else 0

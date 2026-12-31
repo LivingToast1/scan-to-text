@@ -65,15 +65,8 @@ class Source:
             raise ScanError('This file has no pages.')
         s.name = os.path.splitext(os.path.basename(paths[0]))[0]
 
-    def _image(s, p):
-        if p in s.kept:
-            return s.kept[p][:2]
-        f, i = s.pages[p - 1]
-        if s.store:  # on a phone preparing a photograph takes long: do it once
-            q = photo.load(f)
-            if q:
-                s.kept = {p: q}
-                return q[:2]
+    def _load(s, f, i, mode):
+        """-> picture on white, dots per inch it claims, whether a camera made it"""
         with Image.open(f) as im:
             im.seek(i)
             cam = photo.taken(im, f)
@@ -85,8 +78,25 @@ class Source:
                 b = Image.new('RGBA', im.size, 'white')
                 b.alpha_composite(im)
                 im = b
-            im = im.convert('L')
+            im = im.convert(mode)
             im.load()
+        return im, d, cam
+
+    def _colour(s, p):
+        g, d = s._image(p)  # also decides whether this is a photograph
+        im, _, _ = s._load(*s.pages[p - 1], 'RGB')
+        return photo.colour(im, d, g) if p in s.kept else (im, d)
+
+    def _image(s, p):
+        if p in s.kept:
+            return s.kept[p][:2]
+        f, i = s.pages[p - 1]
+        if s.store:  # on a phone preparing a photograph takes long: do it once
+            q = photo.load(f)
+            if q:
+                s.kept = {p: q}
+                return q[:2]
+        im, d, cam = s._load(f, i, 'L')
         if not cam and d < 100 and os.path.splitext(f)[1].lower() not in ('.tif', '.tiff'):
             cam = photo.looks(im)  # pictures sent by a messenger have lost their camera data
         if cam:
@@ -140,11 +150,12 @@ class Source:
         pg.close()
         return n
 
-    def render(s, p, dpi=400, gray=True):
+    def render(s, p, dpi=400, gray=True, colour=False):
+        """colour: pictures and photographs too keep their colours; otherwise only a PDF does"""
         with s.lock:
-            return s._render(p, dpi, gray)
+            return s._render(p, dpi, gray, colour)
 
-    def _render(s, p, dpi, gray):
+    def _render(s, p, dpi, gray, colour=False):
         if not 1 <= p <= s.n:
             raise ScanError(f'There is no page {p}.')
         if s.pdf:
@@ -157,7 +168,7 @@ class Source:
             b.close()
             pg.close()
         else:
-            im, d = s._image(p)
+            im, d = s._colour(p) if colour else s._image(p)
             z = dpi / d
             im = (
                 im.resize((max(1, round(im.width * z)), max(1, round(im.height * z))), Image.LANCZOS)
