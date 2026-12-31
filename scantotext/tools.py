@@ -238,6 +238,6 @@ HELP = [
     ),
     (
         'Privacy',
-        'Reading stays on this device. Optional Step 0 requests a catalogue and up to two books by ID from Gutenberg. Separately, files you hand to Perplexity are sent to that service.',
+        'Reading stays on this device. Optional Step 0 requests public catalogues and selected texts by ID, not by your title or page text. Separately, files you hand to Perplexity are sent to that service.',
     ),
 ]

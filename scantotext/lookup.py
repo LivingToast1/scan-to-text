@@ -31,7 +31,10 @@ def words(s):
     return re.findall(r'[^\W_]+', s.casefold())
 
 
-def candidates(query, data):
+def candidates(query, data, label=''):
+    from .libraries import volume
+
+    requested = volume(label or query)
     terms = set(words(query)) - set('pdf scan ocr text the of and a in'.split())
     if not terms:
         return []
@@ -43,6 +46,8 @@ def candidates(query, data):
     for row in csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))):
         num = row['Text#']
         if row['Type'] != 'Text' or not re.fullmatch('[0-9]{1,7}', num):
+            continue
+        if requested and volume(row['Title']) != requested:
             continue
         title = set(words(row['Title'])) - set('the of and a in'.split())
         common = title & terms
@@ -71,7 +76,7 @@ def tool_query(label, folder, cancel):
         try:
             tool = dict(
                 name='search_books',
-                description='Search the Gutenberg catalogue for this title.',
+                description='Search the public book catalogues for this title.',
                 parameters=dict(type='object', properties=dict(title=dict(type='string')), required=['title']),
             )
             status, data = model._call(
@@ -113,10 +118,10 @@ def tool_query(label, folder, cancel):
     return label, 'Catalogue fallback'
 
 
-def find(query, cancel=None):
+def find(query, cancel=None, label=''):
     books = {}
     try:
-        ids = candidates(query, download('feeds/pg_catalog.csv.gz', 10_000_000, cancel))
+        ids = candidates(query, download('feeds/pg_catalog.csv.gz', 10_000_000, cancel), label)
         for num in ids:
             try:
                 body = download(f'{num}/pg{num}.txt', 4_000_000, cancel).decode('utf-8-sig')

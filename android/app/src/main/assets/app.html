@@ -559,7 +559,7 @@
           el('p', { id: 'notes', className: 'note' }),
         );
         s.append(
-          el('label',{className:'row',hidden:!I.scan?.pdf},el('span',{textContent:'Step 0: Allow internet lookup. Gutenberg sees book IDs, not the PDF.'}),el('input',{type:'checkbox',id:'lookup',onchange(){ $('book').hidden=!this.checked; }})),
+          el('label',{className:'row',hidden:!I.scan?.pdf},el('span',{textContent:'Step 0: Allow internet lookup. Libraries see catalogue requests and book IDs, not the PDF.'}),el('input',{type:'checkbox',id:'lookup',onchange(){ $('book').hidden=!this.checked; }})),
           el('input',{type:'text',id:'book',hidden:true,placeholder:'Optional book title (searched locally)'}),
           el('h2', { textContent: 'Pages' }),
           el('input', { type: 'text', id: 'pages', placeholder: 'All, or for example 1-20,35' }),

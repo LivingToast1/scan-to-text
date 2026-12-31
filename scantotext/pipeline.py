@@ -446,8 +446,14 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
         query, reader = tool_query(label or src.name, o.model, cancel)
         if cancel and cancel.is_set():
             raise Cancelled()
-        books, msg = find(query, cancel)
-        notice = reader + ': ' + msg
+        from .libraries import expand
+
+        books, msg = find(query, cancel, label or src.name)
+        extra, details = expand(label or src.name or query, cancel)
+        books.update(extra)
+        notice = (
+            reader + ': Gutenberg: ' + ('candidate downloaded' if books.keys() - extra.keys() else msg) + '; ' + details
+        )
         if cancel and cancel.is_set():
             raise Cancelled()
     G = {}
@@ -490,7 +496,9 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     stats = {}
     url = matched(books, pages) if books else ''
     if url:
-        notice = reader + ': matching passages at ' + url
+        notice += '; matching passages at ' + url
+    elif books:
+        notice += '; no verified passage match'
     if 'clean' in o.tools or 'compare' in o.tools or url:
         progress(len(P), len(P), 'Comparing texts' if 'compare' in o.tools else 'Cleaning up')
         raw = [pg for pg in pages if not pg or pg[0][0] != 'layer']

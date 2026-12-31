@@ -41,7 +41,7 @@ def main(argv=None):
     c.add_argument('--quality', type=int, default=85, help='with --mode image: of the JPEG pictures, 20 to 95')
     c.add_argument('--auto', action='store_true', help='choose tools and languages from sample pages')
     c.add_argument('--force-ocr', action='store_true', help='ignore any embedded PDF text')
-    c.add_argument('--lookup', action='store_true', help='allow Gutenberg lookup before PDF conversion')
+    c.add_argument('--lookup', action='store_true', help='allow public library lookup before PDF conversion')
     c.add_argument('--book', default='', help='local title override for --lookup')
     c.add_argument('--tools', help='comma-separated tool names; see "tools"')
     c.add_argument(

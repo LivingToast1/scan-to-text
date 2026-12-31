@@ -143,7 +143,7 @@ class Window(Adw.ApplicationWindow):
         s.book.set_visible(False)
         s.lookup.connect('toggled', lambda b: s.book.set_visible(b.get_active()))
         g.add(s.book)
-        s.lookup.set_tooltip_text('Qwen3 or the app searches locally. Gutenberg sees book IDs, never your PDF.')
+        s.lookup.set_tooltip_text('Qwen3 or the app searches locally. Libraries see catalogue requests and book IDs, not your PDF.')
         g = Adw.PreferencesGroup()
         p.add(g)
         s.b_auto = Gtk.Button(action_name='win.auto')
