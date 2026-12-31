@@ -76,7 +76,7 @@ Section: text
 Priority: optional
 Homepage: https://github.com/LivingToast1/scan-to-text
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), python3-numpy (>= 1:1.26), python3-pil (>= 10), python3-fonttools, python3-defusedxml, tesseract-ocr (>= 5), libc6 (>= 2.34), libstdc++6 (>= 12), libgomp1, libssl3t64 | libssl3, libvulkan1
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), adwaita-icon-theme, librsvg2-common, python3-numpy (>= 1:1.26), python3-pil (>= 10), python3-fonttools, python3-defusedxml, tesseract-ocr (>= 5), libc6 (>= 2.34), libstdc++6 (>= 12), libgomp1, libssl3t64 | libssl3, libvulkan1
 Description: turn scanned books and articles into text
  Reads a scanned PDF or photographs of pages on this computer and saves the
  text as PDF, OpenDocument text or plain text. Made for old books with small
