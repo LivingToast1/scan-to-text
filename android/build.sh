@@ -16,8 +16,23 @@ import re,sys
 p=sys.argv[1]; s=open(p).read(); s=re.sub(r'  find_package\(CpuFeaturesNdkCompat REQUIRED\)\n','',s); s=re.sub(r'  target_include_directories\(\s*libtesseract\s*PRIVATE "\$\{CpuFeaturesNdkCompat_DIR\}[^)]*\)\n','',s); s=s.replace('  target_link_libraries(libtesseract PRIVATE CpuFeatures::ndk_compat)\n',''); open(p,'w').write(s)
 P
 fi
+get https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/refs/tags/10.4.0 0d25a3f74af4e8744700ac19050af5a80ae330378a5802a5cd71e523bb6fda1f hb.tgz
+[ -d "$W/harfbuzz-10.4.0" ] || tar xzf "$W/hb.tgz" -C "$W"
 for A in ${ABIS//,/ }; do
   mkdir -p app/jni/$A
+  if [ ! -s app/jni/$A/libstthb.so ]; then
+    case $A in
+      arm64-v8a) triplet=aarch64-linux-android ;;
+      x86_64) triplet=x86_64-linux-android ;;
+      armeabi-v7a) triplet=armv7a-linux-androideabi ;;
+      x86) triplet=i686-linux-android ;;
+      *) exit 1 ;;
+    esac
+    "$N/toolchains/llvm/prebuilt/linux-x86_64/bin/${triplet}26-clang++" -std=c++17 -Os -shared -fPIC -static-libstdc++ \
+      -DNDEBUG -ffile-prefix-map="$W"=. -Wl,-z,max-page-size=16384 -Wl,-soname,libstthb.so \
+      "$W/harfbuzz-10.4.0/src/harfbuzz.cc" -o "$W/hb-$A.so"
+    "$STRIP" -o app/jni/$A/libstthb.so "$W/hb-$A.so"
+  fi
   if [ ! -s app/jni/$A/libtesseractcli.so ]; then
     P=$W/out-$A; C="-G Ninja -DCMAKE_MAKE_PROGRAM=$K/ninja -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=$A -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_FIND_ROOT_PATH=$P"
     C="$C -DCMAKE_C_FLAGS=-ffile-prefix-map=$W=. -DCMAKE_CXX_FLAGS=-ffile-prefix-map=$W=."  # keeps the folder names of this computer out of the program

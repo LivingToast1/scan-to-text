@@ -190,6 +190,17 @@ LANGS = [
     ('frm', 'French, before 1600'),
     ('ita', 'Italian'),
     ('spa', 'Spanish'),
+    ('ita_old', 'Italian, historical'),
+    ('spa_old', 'Spanish, historical'),
+    ('nld', 'Dutch'),
+    ('por', 'Portuguese'),
+    ('rus', 'Russian'),
+    ('hye', 'Armenian'),
+    ('syr', 'Syriac'),
+    ('ara', 'Arabic'),
+    ('cop', 'Coptic (optional)'),
+    ('cu', 'Church Slavonic (optional)'),
+    ('Ethiopic', 'Geʽez (Ethiopic script, experimental)'),
 ]
 LNAME = dict(LANGS)
 HELP = [

@@ -599,6 +599,12 @@
             ),
           );
         s.append(lc);
+        for (const code of I.downloads || []) {
+          const label = I.langs.find(([c]) => c === code)[1];
+          $('l_' + code).disabled = true;
+          lc.append(el('button', { id: 'download_' + code, textContent: 'Download ' + label,
+            onclick: () => begin('language', {code}) }));
+        }
         for (const [g] of I.groups) {
           s.append(el('h2', { textContent: g }));
           const c = el('div', { className: 'card' });
@@ -1004,6 +1010,13 @@
         }
         const e = s.event;
         if (!e) return;
+        if (e.kind == 'language') {
+          I.downloads = I.downloads.filter(c => c !== e.code);
+          $('download_' + e.code).remove();
+          $('l_' + e.code).disabled = false;
+          $('l_' + e.code).checked = true;
+          return;
+        }
         if (e.kind == 'choice') {
           choice = e;
           for (const t of I.tools) {

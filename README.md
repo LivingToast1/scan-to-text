@@ -8,6 +8,14 @@ Convert checks each PDF page for text. It keeps that text if it agrees closely w
 
 On the command line, use `--force-ocr` to ignore existing text. The `--json` report lists copied pages under `extracted` and those checked after PDF export under `verified_pdf_text`.
 
+## Languages and export
+
+The 20 [Tesseract models](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) include Dutch, Portuguese, Russian, Armenian, Syriac, Arabic and historical Italian and Spanish. Select historical Italian or Spanish by hand. Automatic detection can recognize the language without identifying the edition's spelling.
+
+Use the download buttons under Languages or run scan-to-text language followed by one code: [cop for Coptic](https://github.com/Shreeshrii/tessdata_coptic), [cu for Church Slavonic](https://github.com/slavonic/church-slavonic-ocr/releases/tag/v1.0) or [Ethiopic for experimental Geʽez](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0/script). The last model recognizes a script shared by several languages. It is not a dedicated Geʽez model. Downloads verify SHA-256 before installation and send no pages. Check the model author's terms before redistribution.
+
+PDF uses HarfBuzz for complex scripts. Linux source installations need libharfbuzz.so.0. ODT uses the computer's installed fonts. Verify unfamiliar passages against the scan, especially mixed scripts, punctuation and vowel points.
+
 ## Step 0: Find a public text
 
 Tick “Allow internet lookup” for a PDF, or pass `--lookup`. Enter a title if the PDF title or filename is unhelpful (CLI: `--book "Pride and Prejudice"`). Opening another file resets permission. Searches run locally. Providers see your IP, catalogue requests and selected book identifiers. They do not receive the title field, filename, PDF or page text.
@@ -42,7 +50,7 @@ Get the files from [Releases](https://github.com/LivingToast1/scan-to-text/relea
 
 On Ubuntu 24.04, Linux Mint 22, Debian 13 or anything newer, use the `.deb`. Double-click it, or run:
 
-    sudo apt install --no-install-recommends ./scan-to-text_1.5.1_amd64.deb
+    sudo apt install --no-install-recommends ./scan-to-text_1.6.0_amd64.deb
 
 It shows up in the menu as Scan to Text, and `ScantoText` opens it from a terminal. `sudo apt remove scan-to-text` gets rid of it. A new version has to be downloaded and installed the same way.
 
@@ -54,7 +62,7 @@ Copy the `.apk` to your phone and open it. Android will warn you because it isn'
 
 An automated test on an Intel Mac installs it, runs part of the test suite, opens a scan and uninstalls it. No person has used it on a Mac yet, and it has never run on an Apple processor. If you try it, please open an issue and say what happened.
 
-Unzip `ScanToText-1.5.1-mac.zip`, open Terminal in that folder and run:
+Unzip `ScanToText-1.6.0-mac.zip`, open Terminal in that folder and run:
 
     bash mac/install-mac.sh
 
@@ -97,7 +105,7 @@ The files leave your device when you do this, and a long book can use a lot of P
 
 - Handwriting and hand-drawn poster lettering mostly don't work.
 - A page of tables or engravings can take several seconds more than plain text.
-- Hebrew doesn't work.
+- PDF readers differ when copying mixed right-to-left passages. Use ODT or UTF-8 text for exact order.
 - Fraktur is full of errors.
 - Small Greek footnotes and raised note numbers are often wrong.
 - If a misread word happens to be a real word, nothing will flag it.

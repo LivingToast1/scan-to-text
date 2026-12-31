@@ -77,13 +77,13 @@ if [ ! -f "$HOME_DIR/env/.done" ]; then
   export MAMBA_ROOT_PREFIX="$MAMBA" CONDA_PKGS_DIRS="$MAMBA/pkgs"
   quiet "$MAMBA/micromamba" --no-rc create -y --platform "$PLATFORM" -p "$HOME_DIR/env" \
     --override-channels -c conda-forge \
-    python=3.13 pygobject gtk4 libadwaita adwaita-icon-theme librsvg glib-tools "tesseract>=5.3" pillow numpy pip setuptools
+    python=3.13 harfbuzz pygobject gtk4 libadwaita adwaita-icon-theme librsvg glib-tools "tesseract>=5.3" pillow numpy pip setuptools
   quiet "$HOME_DIR/env/bin/glib-compile-schemas" "$HOME_DIR/env/share/glib-2.0/schemas"
   rm -rf "$MAMBA"
   touch "$HOME_DIR/env/.done"
 fi
 
-echo "2 of 4: language data (about 40 MB)"
+echo "2 of 4: language data (about 64 MB)"
 while read -r SUM FILE; do
   TARGET="$HOME_DIR/tessdata/$FILE"
   if [ ! -s "$TARGET" ]; then
@@ -98,7 +98,7 @@ mkdir "$WORK/source"
 cp -R "$SOURCE/scantotext" "$SOURCE/pyproject.toml" "$SOURCE/README.md" "$SOURCE/LICENSE" "$WORK/source/"
 quiet "$PY" -m pip install -q --disable-pip-version-check --no-warn-script-location \
   --upgrade --force-reinstall --no-deps "$WORK/source"
-quiet "$PY" -m pip install -q --disable-pip-version-check "pypdfium2>=4.30" "fpdf2>=2.7.9"
+quiet "$PY" -m pip install -q --disable-pip-version-check "pypdfium2>=4.30" "fpdf2==2.9.0"
 
 # llama-server runs the optional local model. This installer has it only for Apple processors.
 LLAMA=

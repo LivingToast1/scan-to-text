@@ -5,6 +5,7 @@ from fpdf import FPDF
 from fontTools.ttLib import TTFont
 from .vocab import DATA
 from .correct import inlex, D
+from .scripts import SPECIAL, line, script
 
 F = os.path.join(DATA, 'DejaVuSerif.ttf')
 _c = TTFont(F)
@@ -19,7 +20,7 @@ def W(s, z):
 
 
 def clean(s):
-    return ''.join(c if ord(c) in AV else ('' if ord(c) < 32 or 0xD800 <= ord(c) < 0xE000 else '\u25a1') for c in s)
+    return ''.join(c if ord(c) in AV or script(c) != 's' or c in '\u200c\u200d' else ('' if ord(c) < 32 or 0xD800 <= ord(c) < 0xE000 else '\u25a1') for c in s)
 
 
 def paras(pg, join=True):
@@ -72,13 +73,13 @@ def paras(pg, join=True):
     return out
 
 
-def wrap(t, z, w):
+def wrap(t, z, w, pdf=None):
     ls = []
     cur = ''
     cw = 0
     sp = AV[32] * z
     for x in t.split():
-        xw = W(x, z)
+        xw = line(pdf, x, z) if pdf and SPECIAL.search(x) else W(x, z)
         if cur and cw + sp + xw > w:
             ls.append(cur)
             cur = x
@@ -104,7 +105,11 @@ def make(pages, title, dst, source, numbers=None, join=True, blank=()):
         pdf.add_page()
         pdf.set_font('S', '', 7)
         pdf.set_text_color(110)
-        pdf.text(X, 36, clean(title)[:95])
+        header = clean(title)[:95]
+        if SPECIAL.search(header):
+            line(pdf, header, 7, X, 36, 420)
+        else:
+            pdf.text(X, 36, header)
         s = f'Scan page {numbers[i] if numbers else i+1}'
         pdf.text(X + WD - W(s, 7), 36, s)
         B = []
@@ -136,7 +141,10 @@ def make(pages, title, dst, source, numbers=None, join=True, blank=()):
                 q = z if t == 'b' else z * 0.86
                 if pt and t != pt:
                     L.append((None, q * 0.6, ''))
-                L += [(q, q * 1.32, l) for l in wrap(clean(p), q, WD)]
+                cleaned = clean(p)
+                if cleaned != p:
+                    raise ValueError(f'Unsupported PDF character on output page {i+1}. Export ODT or TXT.')
+                L += [(q, q * (1.65 if SPECIAL.search(l) else 1.32), l) for l in wrap(cleaned, q, WD, pdf)]
                 L.append((None, q * (0.35 if len(B) < 60 else 0.05), ''))
                 pt = t
             if sum(l[1] for l in L) <= HT or z <= 4.5:
@@ -150,5 +158,8 @@ def make(pages, title, dst, source, numbers=None, join=True, blank=()):
                 if q != f:
                     pdf.set_font('S', '', q)
                     f = q
-                pdf.text(X, y, l)
+                if SPECIAL.search(l):
+                    line(pdf, l, q, X, y, WD)
+                else:
+                    pdf.text(X, y, l)
     pdf.output(dst)

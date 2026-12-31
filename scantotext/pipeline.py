@@ -71,7 +71,8 @@ def languages():
         r = subprocess.run([TESS, '--list-langs'], capture_output=True, text=True)
     except OSError as e:
         raise ScanError('Tesseract, the reading engine, was not found.') from e
-    return set((r.stdout + r.stderr).split('\n')[1:])
+    from .packs import installed
+    return set((r.stdout + r.stderr).split('\n')[1:]) | installed()
 
 
 def _sensor():

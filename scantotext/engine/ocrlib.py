@@ -3,6 +3,7 @@
 import contextlib, os, re, subprocess, tempfile, threading, time
 import numpy as np
 from .edges import edges
+from ..packs import options as pack_options
 
 os.environ['OMP_THREAD_LIMIT'] = '1'  # one core per Tesseract process; workers supply the parallelism
 TESS = os.environ.get('SCANTOTEXT_TESSERACT', 'tesseract')
@@ -48,6 +49,7 @@ def _run(source, data, lang, psm, dpi):
             TESS,
             source,
             '-',
+            *pack_options(TESS, lang),
             '-l',
             lang,
             '--dpi',

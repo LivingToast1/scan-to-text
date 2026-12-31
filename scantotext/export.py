@@ -1,6 +1,6 @@
 """Results as PDF, OpenDocument text or plain text."""
 
-import os, re, tempfile, zipfile
+import os, re, tempfile, zipfile, unicodedata
 from xml.sax.saxutils import escape
 from . import NAME, __version__
 from .engine.mkpdf import paras, make
@@ -12,18 +12,28 @@ def blocks(pg, join):
 
 
 def odt(r, dst, join=True):
+    def style(text, name):
+        for c in text:
+            direction = unicodedata.bidirectional(c)
+            if direction in ('R', 'AL'):
+                return name + '_RTL'
+            if direction == 'L':
+                break
+        return name
+
     st = '''<style:style style:name="Pg" style:family="paragraph" style:parent-style-name="Scan_20_page"><style:paragraph-properties fo:break-before="page"/></style:style>'''
     x = []
     bad = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')
     e = lambda s: escape(bad.sub('', s))
-    x.append(f'<text:h text:style-name="Title" text:outline-level="1">{e(r.title)}</text:h>')
+    x.append(f'<text:h text:style-name="{style(r.title,"Title")}" text:outline-level="1">{e(r.title)}</text:h>')
     for i, (n, pg) in enumerate(zip(r.numbers, r.pages)):
         x.append(f'<text:p text:style-name="{"Pg" if i else "Scan_20_page"}">Scan page {n}</text:p>')
         B, M = blocks(pg, join)
         if not B and not M:
             x.append('<text:p text:style-name="Scan_20_page">[No text recognised on this page of the scan]</text:p>')
         for t, p in B:
-            x.append(f'<text:p text:style-name="{"Notes" if t=="col" else "Text_20_body"}">{e(p)}</text:p>')
+            name = style(p, 'Notes' if t == 'col' else 'Text_20_body')
+            x.append(f'<text:p text:style-name="{name}">{e(p)}</text:p>')
         if M:
             x.append(f'<text:p text:style-name="Margin_20_note">Margin: {e(" | ".join(M))}</text:p>')
     ns = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"'
@@ -49,6 +59,8 @@ def odt(r, dst, join=True):
             'fo:font-size="8pt" fo:color="#666666"',
         )
         + P('Title', 'Title', 'fo:margin-bottom="0.4cm"', 'fo:font-size="16pt" fo:font-weight="bold"')
+        + ''.join(P(n + '_RTL', n + ' RTL', 'style:writing-mode="rl-tb" fo:text-align="start"', '', n)
+                  for n in ('Title', 'Notes', 'Text_20_body'))
         + '</office:styles><office:automatic-styles><style:page-layout style:name="L"><style:page-layout-properties fo:page-width="21.59cm" fo:page-height="27.94cm" fo:margin="2.2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"/></office:master-styles></office:document-styles>'
     )
     content = (

@@ -179,12 +179,19 @@ class Window(Adw.ApplicationWindow):
         s.x_lang = Adw.ExpanderRow(title='English')
         g.add(s.x_lang)
         s.langs = {}
+        from .packs import PACKS, installed
+        optional = PACKS.keys() - installed()
         for c, n in LANGS:
             r = Adw.SwitchRow(title=n)
             r.set_active(c == 'eng')
             r.connect('notify::active', lambda *_: s.langtitle())
             s.x_lang.add_row(r)
             s.langs[c] = r
+            if c in optional:
+                r.set_sensitive(False)
+                b = Gtk.Button(label='Download ' + n, valign=Gtk.Align.CENTER)
+                b.connect('clicked', s.download_language, c, r)
+                s.x_lang.add_row(b)
         s.sw = {}
         for grp, _ in GROUPS:
             g = Adw.PreferencesGroup(title=grp)
@@ -431,6 +438,21 @@ class Window(Adw.ApplicationWindow):
         d = Adw.AlertDialog(heading=h, body=t)
         d.add_response('ok', 'Close')
         d.present(s)
+
+    def download_language(s, button, code, row):
+        from .packs import install
+        button.set_sensitive(False)
+        button.set_label('Downloading…')
+        def done(result, error):
+            if error:
+                button.set_sensitive(True)
+                button.set_label('Retry download: ' + row.get_title())
+                s.error(str(error))
+                return
+            button.set_visible(False)
+            row.set_sensitive(True)
+            row.set_active(True)
+        s.bg(lambda: install(code), done)
 
     def bg(s, work, done):
         """run work() in a thread and done(result,error) in the window's own thread"""

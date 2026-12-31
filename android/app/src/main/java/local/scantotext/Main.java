@@ -200,6 +200,7 @@ public class Main extends Activity {
         PyObject env = Python.getInstance().getModule("os").get("environ");
         String[][] E = {
             {"SCANTOTEXT_THREADS", "1"},
+            {"SCANTOTEXT_HARFBUZZ", lib + "/libstthb.so"},
             {"SCANTOTEXT_TESSERACT", lib + "/libtesseractcli.so"},
             {"TESSDATA_PREFIX", td.getPath()},
             {"SCANTOTEXT_LLAMA", lib + "/libllamaserver.so"},

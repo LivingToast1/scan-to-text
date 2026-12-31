@@ -66,16 +66,18 @@ def render(name, lines):
 
 def run(module=auto):
     available = pipeline.languages()
-    missing = set(auto.LNAME) - available
+    from scantotext.packs import PACKS
+    missing = set(auto.LNAME) - available - PACKS.keys()
     if missing:
         raise RuntimeError('Missing models: ' + ', '.join(sorted(missing)))
-    options = pipeline.Options(langs=tuple(auto.LNAME), maxtemp=78)
+    options = pipeline.Options(langs=tuple(code for code in auto.LNAME if code in available), maxtemp=78)
     src = Mock()
     src.native.return_value = 400
     src.words.return_value = 0
     matches = 0
     with patch.object(pipeline, 'O', options), patch.object(pipeline, 'S', src):
-        for name, lines, expected in CASES:
+        cases = [c for c in CASES if set(c[2].split('+')) <= available]
+        for name, lines, expected in cases:
             pipeline.cool(options.maxtemp)
             src.render.return_value = render(name, lines)
             start = time.monotonic()
@@ -83,7 +85,7 @@ def run(module=auto):
             choice = module.decide([report], installed=options.langs)
             matches += set(expected.split('+')) == set(choice['langs'])
             print(name, expected, '+'.join(choice['langs']), round(time.monotonic() - start, 2), flush=True)
-    print(f'{matches}/{len(CASES)} exact language sets')
+    print(f'{matches}/{len(cases)} exact language sets; {len(CASES)-len(cases)} unavailable')
 
 
 if __name__ == '__main__':

@@ -4,6 +4,8 @@ Latin, German, French, Italian and Greek word lists (from Tesseract langdata): A
 English word lists (SCOWL and the Hunspell en_US dictionary): see SCOWL-word-lists.txt
 Leptonica 1.87.0: BSD 2-clause, see Leptonica.txt
 DejaVu Serif: see DejaVu-fonts.txt
+Noto fonts (Google), SIL Open Font License 1.1: see Noto.txt
+HarfBuzz 10.4.0 (Android), see HarfBuzz.txt
 pypdfium2 (Apache 2.0 or BSD 3-clause) and PDFium (BSD 3-clause), fpdf2 (LGPL 3.0),
 NumPy (BSD 3-clause), Pillow (MIT-CMU), fontTools (MIT), defusedxml (PSF):
 their licences are installed with each package.

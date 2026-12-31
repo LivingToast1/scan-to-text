@@ -38,6 +38,7 @@ class App:
 
     # ---- called from the window
     def info(s, a):
+        from .packs import PACKS, installed
         from .model import ABOUT, FILES, PAGE, EXTRA, SEARCH_MODEL
         from . import perplexity as X, clean as C
 
@@ -49,6 +50,7 @@ class App:
             tools=[t._asdict() for t in TOOLS],
             groups=GROUPS,
             langs=LANGS,
+            downloads=sorted(PACKS.keys() - installed()),
             default=DEFAULT,
             levels=[l._asdict() for l in LEVELS],
             pace=sorted(PACE),
@@ -320,6 +322,10 @@ class App:
 
     def tick(s, d, n, t):
         s.st.update(done=d, total=n, text=t)
+
+    def language(s, a):
+        from .packs import install
+        return s._go('Downloading language data', lambda: dict(kind='language', code=install(a['code'], s.cancel)))
 
     def choose(s, a):
         P = parse_pages(a.get('pages', ''), s.src.n)

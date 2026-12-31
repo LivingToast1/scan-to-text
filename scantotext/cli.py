@@ -12,7 +12,10 @@ def main(argv=None):
         epilog='Example: scan-to-text convert book.pdf --auto -o book.odt -o book_text.pdf',
     )
     a.add_argument('--version', action='version', version=__version__)
-    s = a.add_subparsers(dest='cmd', required=True, metavar='convert | suggest | tools')
+    s = a.add_subparsers(dest='cmd', required=True, metavar='convert | suggest | tools | language')
+    from .packs import PACKS, install
+    add = s.add_parser('language', help='download and verify an optional OCR language')
+    add.add_argument('code', choices=PACKS)
 
     def common(p):
         p.add_argument('scan', nargs='+', help='one PDF, or one or more images')
@@ -73,6 +76,13 @@ def main(argv=None):
     t = s.add_parser('tools', help='list tools and languages')
     t.add_argument('--json', action='store_true')
     o = a.parse_args(argv)
+    if o.cmd == 'language':
+        try:
+            print('Installed:', install(o.code))
+            return 0
+        except (ValueError, OSError) as exc:
+            print('Language installation failed:', exc, file=sys.stderr)
+            return 1
     say = lambda *x: None if getattr(o, 'quiet', False) else print(*x, file=sys.stderr, flush=True)
     if o.cmd == 'tools':
         if o.json:

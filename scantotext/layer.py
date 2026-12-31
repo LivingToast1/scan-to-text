@@ -94,7 +94,7 @@ def verify(result, filename):
                     tp.close()
             finally:
                 page.close()
-            if actual.split() != page_text(pg).split():
+            if unicodedata.normalize('NFC', actual).split() != unicodedata.normalize('NFC', page_text(pg)).split():
                 raise ValueError(f'PDF text changed on page {p}. Retry with --force-ocr or export plain text.')
             checked.append(p)
     finally:
