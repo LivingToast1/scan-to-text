@@ -131,11 +131,11 @@ def screen(old, new):
 
 def fix(pg, g, s, guard=True):
     """pg: page reading, changed in place; g: page at 400 dpi; s: factor from its boxes to g -> [[old,new]]"""
-    load()
     lang = language(pg)
-    T = []
     if not lang or guard and oldpage(pg):
         return []
+    load()
+    T = []
     for t, L in pg:
         for li, (k, l) in enumerate(L):
             for wi, w in enumerate(l):
@@ -153,7 +153,7 @@ def fix(pg, g, s, guard=True):
                 if wi + 1 < len(l) and re.match(r'[\[(]?sic\b', l[wi + 1][0]):
                     continue
                 T.append((w, m))
-    if len(T) > 80:
+    if not T or len(T) > 80:
         return []  # another language, or a page read badly throughout
     out = []
     todo = []
@@ -165,6 +165,8 @@ def fix(pg, g, s, guard=True):
         if c.size >= 200 and c.shape[0] <= 200:
             todo.append((w, m, np.pad(c, 30, constant_values=bg), []))
     for lg, z in ((lang, 1.0), (lang, 1.6), ('eng+lat', 1.3)):
+        if not todo:
+            break
         P = [
             np.array(Image.fromarray(c).resize((int(c.shape[1] * z), int(c.shape[0] * z)), Image.LANCZOS))
             for _, _, c, _ in todo

@@ -2,7 +2,7 @@
 
 import re, numpy as np
 from PIL import Image
-from .ocrlib import tess, ink, runs
+from .ocrlib import tess, tess_many, ink, runs
 from .correct import inlex
 
 
@@ -91,18 +91,24 @@ def column(img, lang, D=400, modes=((6, 400), (6, 300))):
         for k, l in r:
             l = [[w[0], w[1], (w[2] - pad) * s, (w[3] - pad) * s, (w[4] - pad) * s, (w[5] - pad) * s] for w in l]
             C.append((yc(l), psm, z, k, l))
-    for a, b in SM:
+    # Small-print blocks at the same resolution can share one Tesseract start.
+    for start in range(0, len(SM), 4):
+        blocks = SM[start : start + 4]
+        base = [np.pad(img[max(0, a) : b], pad, constant_values=bg) for a, b in blocks]
         for z in (D * 3 // 2, D):
-            c = np.pad(img[max(0, a) : b], pad, constant_values=bg)
-            if z != D:
-                c = np.array(Image.fromarray(c).resize((c.shape[1] * z // D, c.shape[0] * z // D), Image.LANCZOS))
+            pictures = base if z == D else [
+                np.array(Image.fromarray(c).resize((c.shape[1] * z // D, c.shape[0] * z // D), Image.LANCZOS))
+                for c in base
+            ]
             s = D / z
-            for k, l in tess(c, lang, 6, z):
-                l = [
-                    [w[0], w[1], w[2] * s - pad, w[3] * s - pad + max(0, a), w[4] * s - pad, w[5] * s - pad + max(0, a)]
-                    for w in l
-                ]
-                C.append((yc(l), 's', z, k, l))
+            for (a, _), lines in zip(blocks, tess_many(pictures, lang, 6, z)):
+                offset = max(0, a) - pad
+                for k, l in lines:
+                    l = [
+                        [w[0], w[1], w[2] * s - pad, w[3] * s + offset, w[4] * s - pad, w[5] * s + offset]
+                        for w in l
+                    ]
+                    C.append((yc(l), 's', z, k, l))
     if not C:
         return []
     # inside small print only the separate readings count, unless they found nothing

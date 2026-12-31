@@ -89,6 +89,8 @@ def strip(g, l):
 
 def readings(strips, lang):
     """three more readings of every line: smaller, larger, and with the contrast raised -> for each line its three lists of words"""
+    if not strips:
+        return []
     padded = []
     for c in strips:
         m = int(np.median(c[::3, ::3]))
@@ -102,12 +104,14 @@ def readings(strips, lang):
         lo = float(np.percentile(a, 2))
         return np.clip((a.astype(np.float32) - lo) / max(1, m - lo) * 300 - 30, 0, 255).astype(np.uint8)
 
-    ways = (
-        (300, [scaled(a, 0.75) for a, _ in padded]),
-        (520, [scaled(a, 1.3) for a, _ in padded]),
-        (400, [contrast(a, m) for a, m in padded]),
-    )
-    return list(zip(*([[w[0] for _, l in r for w in l] for r in tess_many(P, lang, 7, dpi)] for dpi, P in ways)))
+    # Release each set of pictures before building the next one.
+    def read(pictures, dpi):
+        return [[w[0] for _, l in r for w in l] for r in tess_many(pictures, lang, 7, dpi)]
+
+    small = read([scaled(a, 0.75) for a, _ in padded], 300)
+    large = read([scaled(a, 1.3) for a, _ in padded], 520)
+    strong = read([contrast(a, m) for a, m in padded], 400)
+    return list(zip(small, large, strong))
 
 
 def tidy(t):

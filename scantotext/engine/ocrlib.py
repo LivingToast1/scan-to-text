@@ -141,6 +141,17 @@ def yc(l):
     return float(np.median([(w[3] + w[5]) / 2 for w in l]))
 
 
+def _overlaps(centers, distance):
+    """Count nearby pairs, keeping the original strict distance cutoff."""
+    ordered = sorted(centers)
+    start = total = 0
+    for end, y in enumerate(ordered):
+        while start < end and y - ordered[start] >= distance:
+            start += 1
+        total += end - start
+    return total
+
+
 def crop(a, hi, y0, y1, x0, x1, pad, lang, dpi):
     """read a region alone, from the sharper image when given; boxes returned in page coordinates"""
     s = 1.0
@@ -177,10 +188,10 @@ def page(a, lang, dpi=400, hi=None, notes=True, cols=True, mark=True):
     W = [w for _, l in full for w in l]
     if not W:
         return []
-    I = ink(a)
     good = [w for w in W if w[1] > 40 and len(w[0]) > 1]
     if len(good) < 12:
         return [('body', full)]
+    I = ink(a)
     X0 = min(w[2] for w in good)
     X1 = max(w[4] for w in good)
     Y0 = min(w[3] for w in good)
@@ -233,9 +244,9 @@ def page(a, lang, dpi=400, hi=None, notes=True, cols=True, mark=True):
     top = Y0 + 45 * K
     wideR = X1 - R > 0.04 * tw
     wideL = L - X0 > 0.04 * tw
-    ed = edges([('body', full)], dpi)
+    ed = edges([('body', full)], dpi) if notes else None
     ER = EL = None
-    if ed and notes:
+    if ed:
         sl = ed['s']
         for sd in 'RL':
             q, x = ed[sd]
@@ -302,16 +313,19 @@ def page(a, lang, dpi=400, hi=None, notes=True, cols=True, mark=True):
         M = []
     if B:
         wd = sorted(l[-1][4] - l[0][2] for _, l in B)
-        ov = sum(1 for i in range(len(B)) for j in range(i) if abs(yc(B[i][1]) - yc(B[j][1])) < 10 * K)
-        if ov <= 0.25 * len(B) and wd[len(wd) // 2] > 0.55 * (R - L):
-            B.sort(key=lambda kl: yc(kl[1]))
+        centers = [yc(l) for _, l in B]
+        if wd[len(wd) // 2] > 0.55 * (R - L) and _overlaps(centers, 10 * K) <= 0.25 * len(B):
             C = []
-            for k, l in B:
-                if C and abs(yc(C[-1]) - yc(l)) < 10 * K:
+            heights = []
+            for i in sorted(range(len(B)), key=centers.__getitem__):
+                l = B[i][1]
+                if C and abs(heights[-1] - centers[i]) < 10 * K:
                     C[-1] = sorted(C[-1] + l, key=lambda w: w[2])
+                    heights[-1] = yc(C[-1])
                 else:
                     C.append(l)
-            hs = [yc(C[i + 1]) - yc(C[i]) for i in range(len(C) - 1)]
+                    heights.append(centers[i])
+            hs = [b - a for a, b in zip(heights, heights[1:])]
             lh = float(np.median(hs)) if hs else 99
             B = []
             p = 0
