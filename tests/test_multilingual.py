@@ -5,10 +5,16 @@ from scantotext import export
 
 
 class Multilingual(unittest.TestCase):
+    def test_preserve_source_marks(self):
+        from scantotext.layer import _matches
+        self.assertFalse(_matches('ספר 123', 'ספר \u200e123'))
+        self.assertFalse(_matches('שָׁ', 'שׁ'))
+        self.assertFalse(_matches('ספר \u200e)', 'ספר ('))
+
     def test_exports(self):
         lines = ['שלום עולם.', 'שָׁלוֹם עוֹלָם', 'ܫܠܡܐ ܥܠܡܐ.', 'كتاب العربية', 'سلام',
                  'English שלום', 'שלום 123 עולם', 'הספר 123', 'Հայերեն русский',
-                 '(שלום עולם)', 'ספר (עמוד 123) ולשון', 'العربية ١٢٣', '123 שלום עולם',
+                 'ספר \u200e123 (עמוד)', '(שלום עולם)', 'ספר (עמוד 123) ולשון', 'العربية ١٢٣', '123 שלום עולם',
                  'En. (שלום עולם) book', 'ⲡⲗⲟⲅⲟⲥ ግዕዝ', 'Сло́во бѣ̀', 'שלום עולם\nשלום עולם']
         pages = [[('layer', [(0, [[s, 99]]) for s in line.splitlines()])] for line in lines]
         r = SimpleNamespace(title='Book', numbers=list(range(1, len(lines)+1)), pages=pages, notes={})

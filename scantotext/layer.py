@@ -71,6 +71,25 @@ def extract(src, p, lang):
         return None
 
 
+def _matches(actual, expected):
+    def normalized(s):
+        return ' '.join(unicodedata.normalize('NFC', s).split())
+
+    actual, expected = normalized(actual), normalized(expected)
+    if actual == expected:
+        return True
+    # Consume every source character. Only an additional layout mark directly
+    # before a mirrored glyph may be skipped, never a mark in the source.
+    j = 0
+    for c in expected:
+        if unicodedata.mirrored(c) and actual[j:j+1] == '\u200e':
+            j += 1
+        if actual[j:j+1] != c:
+            return False
+        j += 1
+    return j == len(actual)
+
+
 def verify(result, filename):
     """Compare the complete word stream, including punctuation, ignoring layout whitespace."""
     import pypdfium2 as pdf
@@ -94,13 +113,7 @@ def verify(result, filename):
                     tp.close()
             finally:
                 page.close()
-            expected = page_text(pg)
-            # Ignore only layout marks inserted by the writer before mirrored
-            # punctuation. Never discard a source mark, letter or vowel point.
-            if '\u200e' not in expected and '\u200e' in actual:
-                actual = ''.join(c for j, c in enumerate(actual) if not (
-                    c == '\u200e' and j+1 < len(actual) and unicodedata.mirrored(actual[j+1])))
-            if unicodedata.normalize('NFC', actual).split() != unicodedata.normalize('NFC', expected).split():
+            if not _matches(actual, page_text(pg)):
                 raise ValueError(f'PDF text changed on page {p}. Retry with --force-ocr or export plain text.')
             checked.append(p)
     finally:
