@@ -94,6 +94,10 @@ def txt(r, dst, join=True):
 
 def pdf(r, dst, join=True):
     make(r.pages, r.title, dst, r.title, r.numbers, join)
+    if any(pg and pg[0][0] == 'layer' for pg in r.pages):
+        from .layer import verify
+
+        verify(r, dst)
 
 
 FORMATS = {'.pdf': pdf, '.odt': odt, '.txt': txt}

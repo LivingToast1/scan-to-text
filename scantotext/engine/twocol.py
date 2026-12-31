@@ -13,7 +13,8 @@ def angle(a):
         np.var(np.diff((np.array(s.rotate(t, fillcolor=255, resample=Image.BILINEAR)) < 140).sum(1).astype(float)))
     )
     c = max([x / 2 for x in range(-18, 19)], key=f)
-    return max([c + x / 10 for x in range(-4, 5)], key=f)
+    t = max([c + x / 10 for x in range(-4, 5)], key=f)
+    return t if f(t) > 1.15 * f(0) else 0.0  # turning a page costs sharpness; a small gain is not worth it
 
 
 def rule(J, X0, X1, K):

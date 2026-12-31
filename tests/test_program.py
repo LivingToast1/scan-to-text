@@ -4,6 +4,8 @@ import json, os, pathlib, subprocess, sys, tempfile, unittest, zipfile
 
 H = os.path.dirname(os.path.abspath(__file__))
 CMD = os.environ.get('SCANTOTEXT_COMMAND', '').split() or [sys.executable, '-m', 'scantotext']
+if CMD[0] == '/usr/bin/scan-to-text':
+    sys.path.insert(0, '/usr/lib/scan-to-text')
 
 
 def run(*a):
@@ -11,6 +13,54 @@ def run(*a):
 
 
 class Program(unittest.TestCase):
+    @unittest.skipIf(
+        bool(os.environ.get('SCANTOTEXT_COMMAND')) and CMD[0] != '/usr/bin/scan-to-text',
+        'requires PDF authoring dependencies',
+    )
+    def test_layer(self):
+        from fpdf import FPDF
+        from PIL import Image, ImageDraw, ImageFont
+        from scantotext.engine.mkpdf import F
+
+        with tempfile.TemporaryDirectory() as d:
+            doc = FPDF(unit='pt', format='letter')
+            line = 'The leaves of this book contain a short history of the church.'
+            im = Image.new('RGB', (1224, 1584), 'white')
+            draw = ImageDraw.Draw(im)
+            font = ImageFont.truetype(F, 29)
+            for y in range(200, 700, 50):
+                draw.text((100, y), line, fill='black', font=font)
+            for k in range(3):
+                doc.add_page()
+                doc.set_font('Helvetica', size=14)
+                if k != 2:
+                    for y in range(100, 350, 25):
+                        doc.text(50, y, line if not k else 'An entirely unrelated sentence about boats in a harbour.')
+                doc.image(im, 0, 0, 612, 792)
+            doc.output(d + '/mixed.pdf')
+            r = run('convert', d + '/mixed.pdf', '--level', '4', '--json', '-o', d + '/out.pdf', '-o', d + '/out.txt')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            report = json.loads(r.stdout)
+            self.assertEqual(report['extracted'], [1])
+            self.assertEqual(report['verified_pdf_text'], [1])
+            text = pathlib.Path(d + '/out.txt').read_text()
+            self.assertNotIn('harbour', text)
+            self.assertGreaterEqual(text.count('leaves'), 27)
+            r = run(
+                'convert',
+                d + '/mixed.pdf',
+                '--level',
+                '1',
+                '--pages',
+                '1',
+                '--force-ocr',
+                '--json',
+                '-o',
+                d + '/fresh.pdf',
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)['extracted'], [])
+
     def convert(self, n, *a):
         with tempfile.TemporaryDirectory() as d:
             o = [d + '/x' + e for e in ('.txt', '.pdf', '.odt')]
@@ -356,6 +406,196 @@ class Program(unittest.TestCase):
         )
         self.assertNotIn('confirm', auto.decide([page], model='slow')['tools'])
         self.assertIn('confirm', auto.decide([page], model=True)['tools'])
+
+    @unittest.skipIf(os.environ.get('SCANTOTEXT_COMMAND'), 'needs the source folder')
+    def test_flyers(self):
+        """each item of a list is a paragraph, light print on dark ground is read, and noise read from a picture is not shown"""
+        sys.path.insert(0, os.path.dirname(H))
+        from PIL import Image, ImageDraw, ImageFont
+        from scantotext import pipeline
+        from scantotext.engine import flyers
+        from scantotext.export import page_text
+        from scantotext.source import Source
+
+        F = os.path.join(os.path.dirname(H), 'scantotext', 'data', 'DejaVuSerif.ttf')
+        small, large = ImageFont.truetype(F, 30), ImageFont.truetype(F, 46)
+        A = ['Gloves and a small hand trowel', 'Seeds or cuttings to share', 'Sturdy shoes']
+
+        def flyer(ink, ground, mark):
+            im = Image.new('L', (1275, 1650), ground)
+            d = ImageDraw.Draw(im)
+            d.text((110, 100), 'Spring Garden Workshop', font=large, fill=ink)
+            d.text((110, 220), 'Join us on Saturday for a morning of planting. I will', font=small, fill=ink)
+            d.text((110, 262), 'confirm the exact time once the hall is booked.', font=small, fill=ink)
+            for i, t in enumerate(A):
+                if mark:
+                    d.text((130, 350 + 42 * i), mark, font=small, fill=ink)
+                else:
+                    d.text((120, 350 + 42 * i), f'{i + 1}.', font=small, fill=ink)
+                d.text((180, 350 + 42 * i), t, font=small, fill=ink)
+            d.text((110, 520), 'Parking is free on the north side of the bridge.', font=small, fill=ink)
+            return im
+
+        def text(im):
+            with tempfile.TemporaryDirectory() as d:
+                im.save(d + '/x.png')
+                s = Source(d + '/x.png')
+                r = pipeline.convert(s, pipeline.Options(('straighten', 'repair', 'clean', 'hyphens'), maxtemp=0))
+                s.close()
+            self.assertEqual(r.errors, {})
+            return page_text(r.pages[0]).split('\n\n')
+
+        for ink, ground in ((20, 250), (245, 25), (250, 110)):
+            t = text(flyer(ink, ground, '•'))
+            for a in A:
+                self.assertIn('• ' + a, t)
+            self.assertIn('I will confirm the exact time', ' '.join(t))
+            self.assertTrue(t[-1].startswith('Parking'), t)
+        t = text(flyer(20, 250, ''))
+        for i, a in enumerate(A):
+            self.assertIn(f'{i + 1}. {a}', t)
+
+        page = lambda t, c: [('body', [[(1, 0, 0), [[w, c, 0, 0, 9, 9] for w in t.split()]]])]
+        self.assertTrue(flyers.nonsense(page('ny “tlie ata coe / bocce mage oe awe', 40)))
+        for t in ('Finis', 'Caput primum de Trinitate', 'ἐν ἀρχῇ ἦν ὁ λόγος', 'Of the Vnitie of the Churche', '137'):
+            self.assertFalse(flyers.nonsense(page(t, 82)), t)
+        s = Source(H + '/latin.pdf')
+        g = s.render(1, 400)
+        s.close()
+        self.assertIs(pipeline.upright(g, ('clean',), 'lat'), g)  # an ordinary page is left alone
+
+    def test_levels(self):
+        """the slider sets only the tools that decide speed, and follows the switches"""
+        from scantotext.tools import DEFAULT, LEVELS, PACE, level, paced
+
+        self.assertEqual(level(DEFAULT), 3)
+        for i in range(1, len(LEVELS) + 1):
+            t = paced(['columns', 'confirm', *DEFAULT], i)
+            self.assertEqual(level(t), i)
+            self.assertEqual(set(t) - PACE, {'columns', 'confirm'})
+        self.assertEqual(level(['letters']), 0)
+
+    def test_perplexity(self):
+        """the files for a check hold the same pages in the same order, and the scan stays as it was"""
+        from scantotext import perplexity as X
+        from scantotext.source import Source
+        from PIL import Image
+        from scantotext.pipeline import Result
+
+        page = [('body', [[(1, 0, 0), [['word', 90, 0, 0, 9, 9]]]])]
+        v = dict(page=3, old='tbe', suggest='the', why='double-check')
+        with tempfile.TemporaryDirectory() as d:
+            import pypdfium2 as P
+
+            n = P.PdfDocument.new()
+            [n.new_page(300 + i, 500) for i in range(4)]
+            n.save(d + '/a book.pdf')
+            n.close()
+            s = Source(d + '/a book.pdf')
+            from scantotext.mobile import App
+            from scantotext.pipeline import Options
+
+            app = App()
+            app.src, app.r, app.opt = s, Result('a', [2, 3], [page, page]), Options()
+            root = pathlib.Path(d, 'perplexity')
+            bundle = pathlib.Path(app.perplexity({'dir': str(root), 'zip': True})[0])
+            self.assertEqual(bundle.parent.parent, root)
+            with zipfile.ZipFile(bundle) as check:
+                self.assertIsNone(check.testzip())
+                self.assertEqual(len(check.namelist()), 2)
+            p = X.files(Result('a', [2, 3], [page, page], dict(review=[v])), s, True, d)
+            self.assertEqual([os.path.basename(x)[7:] for x in p], ['scan.pdf', 'text.txt', 'doubtful words.tsv'])
+            q = P.PdfDocument(p[0])
+            self.assertEqual([round(x.get_width()) for x in q], [301, 302])
+            q.close()
+            with open(p[1], encoding='utf8') as f:
+                self.assertEqual([l for l in f if l[0] == '['], ['[Scan page 2]\n', '[Scan page 3]\n'])
+            with open(p[2], encoding='utf8') as f:
+                self.assertIn('3\ttbe\tthe\t', f.read())
+            q = X.files(Result('a', [1, 2, 3, 4], [page] * 4), s, True, d)  # a second folder, the first is kept
+            s.close()
+            self.assertEqual(len(q), 2)
+            with open(q[0], 'rb') as a, open(d + '/a book.pdf', 'rb') as b:
+                self.assertEqual(a.read(), b.read())
+            X.packed(p, d + '/x.zip')
+            with zipfile.ZipFile(d + '/x.zip') as z:
+                self.assertEqual(len(z.namelist()), 3)
+            for i, m in enumerate(('1', 'RGB', 'P')):
+                Image.new(m, (600, 900)).save(f'{d}/p{i}.png')
+            s = Source([f'{d}/p{i}.png' for i in range(3)])
+            p = X.files(Result('a', [1, 3], [page] * 2), s, True, d)
+            s.close()
+            q = P.PdfDocument(p[0])
+            self.assertEqual(len(q), 2)
+            q.close()
+
+    @unittest.skipIf(
+        bool(os.environ.get('SCANTOTEXT_COMMAND')) and CMD[0] != '/usr/bin/scan-to-text',
+        'requires PDF rendering dependencies',
+    )
+    def test_clean_copy(self):
+        """pictures only: without Tesseract, without text, in the size of the scan, level, and with black print on white"""
+        import zipfile
+        import numpy as np
+        import pypdfium2 as P
+        from PIL import Image, ImageDraw
+        from scantotext.engine.twocol import angle
+
+        env = dict(os.environ, SCANTOTEXT_TESSERACT='/nonexistent')
+        go = lambda *a: subprocess.run(
+            [*CMD, 'convert', *a, '--mode', 'image'], env=env, capture_output=True, text=True
+        )
+        with tempfile.TemporaryDirectory() as d:
+            im = Image.new('RGB', (1700, 2200), (236, 226, 200))
+            q = ImageDraw.Draw(im)
+            for y in range(250, 1950, 50):
+                for x in range(200, 1450, 90):
+                    q.rectangle((x, y, x + 60, y + 18), fill=(30, 20, 20))
+            q.rectangle((200, 100, 500, 180), fill=(200, 30, 30))
+            im.rotate(1.5, Image.BICUBIC, fillcolor=(236, 226, 200)).save(d + '/a.png', dpi=(200, 200))
+            for c in ('gray', 'color', 'bw'):
+                r = go(d + '/a.png', '--color-mode', c, '-o', f'{d}/{c}.pdf')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                s = P.PdfDocument(f'{d}/{c}.pdf')
+                self.assertEqual(s[0].get_textpage().get_text_range().strip(), '')
+                self.assertLess(abs(s[0].get_width() - 612) + abs(s[0].get_height() - 792), 60)
+                p = s[0].render(scale=200 / 72).to_pil()
+                s.close()
+                a = np.asarray(p.convert('L'))
+                self.assertGreater(np.median(a), 180, c)
+                self.assertLess(np.percentile(a, 2), 80, c)
+                self.assertLess(abs(angle(a)), 0.3, c)
+                r, g, b = np.asarray(p.convert('RGB'), int).transpose(2, 0, 1)
+                self.assertEqual(bool((r - g > 100).sum() > 5000), c == 'color')
+            r = go(d + '/a.png', '--color-mode', 'bw', '-o', d + '/a.zip')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with zipfile.ZipFile(d + '/a.zip') as z:
+                self.assertEqual(z.namelist(), ['page_00001.png'])
+            for a in (('--tools', 'columns'), ('--auto',), ('--work', d), ('--quality', '5')):
+                self.assertEqual(go(d + '/a.png', *a, '-o', d + '/b.pdf').returncode, 2, a)
+            self.assertEqual(go(d + '/a.png', '-o', d + '/b.odt').returncode, 2)
+            self.assertFalse([f for f in os.listdir(d) if f[0] == 'b' and f != 'bw.pdf'])
+
+    @unittest.skipIf(
+        bool(os.environ.get('SCANTOTEXT_COMMAND')) and CMD[0] != '/usr/bin/scan-to-text', 'requires image dependencies'
+    )
+    def test_clean_without_libtiff(self):
+        """as on Android: black and white is then stored in another way"""
+        from unittest import mock
+        import numpy as np
+        from PIL import Image
+        from scantotext import clean
+
+        im = Image.fromarray(np.tile(np.uint8([[255] * 30 + [0] * 10]), (400, 10)))
+        self.assertIn('CCITT', clean.packed(im, 'bw', 300, 85)[2])
+        own = Image.Image.save
+        no = lambda s, f, *a, **k: (
+            (_ for _ in ()).throw(OSError('no libtiff')) if a and a[0] == 'TIFF' else own(s, f, *a, **k)
+        )
+        with mock.patch.object(Image.Image, 'save', no):
+            q = clean.packed(im, 'bw', 300, 85)
+        self.assertIn('Flate', q[2])
+        self.assertTrue(q[3])
 
 
 if __name__ == '__main__':

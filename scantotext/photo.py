@@ -58,7 +58,17 @@ def uneven(im):
     return bool(np.ptp(t) > 1.5 and (ins > 0.015).sum() >= 4)
 
 
+def flat(im):
+    """a drawn page, such as a flyer made on a computer, has one exact shade over much of it; paper before a camera never does"""
+    im = im.copy()
+    im.thumbnail((1200, 1200))
+    a = np.asarray(im)
+    return bool(np.convolve(np.bincount(a.ravel(), minlength=256), np.ones(5)).max() > 0.4 * a.size)
+
+
 def looks(im):
+    if flat(im):
+        return False
     return uneven(im) and pitch(even(im)) > 0  # covers and plates are left as they are
 
 
@@ -198,8 +208,8 @@ def warp(im, Q):
     )
 
 
-def even(im):
-    """divide by the light on the paper, so that shadows go and the paper is white"""
+def paper(im):
+    """the light on the paper at each spot"""
     k = max(im.size) / 600
     s = (
         im.resize((max(1, round(im.width / k)), max(1, round(im.height / k))), Image.BOX)
@@ -207,9 +217,13 @@ def even(im):
         .filter(ImageFilter.MedianFilter(9))
         .filter(ImageFilter.GaussianBlur(6))
     )
-    a = np.asarray(im, np.float32)
     L = np.asarray(s.resize(im.size, Image.BICUBIC), np.float32)
-    g = a / np.maximum(L, max(16, 0.3 * float(np.percentile(L[::8, ::8], 90))))
+    return np.maximum(L, max(16, 0.3 * float(np.percentile(L[::8, ::8], 90))))
+
+
+def even(im):
+    """divide by the light on the paper, so that shadows go and the paper is white"""
+    g = np.asarray(im, np.float32) / paper(im)
     d = float(np.percentile(g[::4, ::4], 1))
     d = min(d, 0.6)
     return Image.fromarray(np.clip((g - d) / (0.93 - d) * 255, 0, 255).astype(np.uint8))
@@ -473,6 +487,23 @@ def page(im):
         d,
         dict(found=Q is not None, lines=bool(p), flat=flat, facing=side is not None, two=two, sharp=sharp(im, d)),
     )
+
+
+def colour(im, d, g):
+    """colour photograph -> the page in colour, at the size of its grey page g with d dots per inch: perspective, facing page and
+    shadows are taken out as there, but lines that curve towards the binding stay as they are"""
+    if max(im.size) > 5200:
+        im.thumbnail((5200, 5200), Image.LANCZOS)
+    k = im.convert('L')
+    Q = corners(k)
+    if Q is not None:
+        k, im = warp(k, Q), warp(im, Q)
+    B = binding(k)
+    a = np.asarray(im, np.float32) * np.minimum(250 / paper(k), 2.2)[..., None]  # ink and colours keep their depth
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    if B and abs(float(np.median(B[1])) - 0.5) >= 0.1:
+        im = cut(im, B)
+    return im, d * im.height / g.height
 
 
 def sharp(im, d):

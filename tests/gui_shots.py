@@ -32,6 +32,8 @@ def run():
         shot(w, '1_empty')
         w.open([scan])
         yield 1500
+        [x.force_close() for x in [w.get_visible_dialog()] if x]  # the offer of a model
+        yield 500
         shot(w, '2_open')
         w.choose()
         while w.busy:
@@ -40,6 +42,21 @@ def run():
         assert w.auto, 'no choice'
         print('auto', w.tools(), w.chosen())
         shot(w, '3_auto')
+        from scantotext.tools import LEVELS, level
+
+        kept = w.sw['columns'].get_active()
+        for i in range(1, len(LEVELS) + 1):  # the slider sets the switches
+            w.pace.set_value(i)
+            yield 100
+            assert level(w.tools()) == i and w.sw['columns'].get_active() == kept, i
+            assert w.l_pace.get_label().startswith(LEVELS[i - 1].name)
+        shot(w, '3_slider')
+        w.sw['clean'].set_active(False)  # and follows them
+        yield 100
+        assert w.l_pace.get_label().startswith('A mixed'), w.l_pace.get_label()
+        w.pace.set_value(3)
+        yield 100
+        assert level(w.tools()) == 3
         w.convert()
         yield 700
         shot(w, '4_busy')
@@ -50,6 +67,39 @@ def run():
         shot(w, '5_result')
         w.write(out + '/gui.pdf')
         w.write(out + '/gui.odt')
+        from scantotext import perplexity as X
+
+        w.b_exp.popup()
+        yield 700
+        shot(w, '15_export')
+        w.b_exp.popdown()
+        yield 300
+        went = []
+        real, w.handover = w.handover, lambda: went.append('app')
+        w.perplexity()
+        yield 1200
+        d, cp, no, go = w.pplx
+        cp.emit('clicked')
+        yield 500
+        assert cp.get_label() == 'Copied'
+        shot(w, '16_perplexity')
+        no.set_active(True)
+        go.emit('clicked')
+        yield 600
+        assert went == ['app'] and w.get_visible_dialog() is None
+        w.perplexity()  # the notice was declined
+        yield 300
+        assert went == ['app', 'app'] and w.get_visible_dialog() is None
+        gui.keep(perplexity=False)
+        w.handover = real
+        # without an installed app the web page is opened
+        old, w.browse = w.browse, went.append
+        gui.handler = lambda _: False
+        w.launch([out + '/gui.pdf'])
+        yield 1500
+        assert went[-1] == X.WEB, went
+        w.browse = old
+        shot(w, '17_after')
         d = w.helppage()
         d.present(w)
         yield 1200
@@ -106,6 +156,20 @@ def run():
             d.close()
             yield 700
             shot(w, '14_after')
+        w.clean()
+        yield 900
+        shot(w, '17_clean')
+        w.get_visible_dialog().force_close()
+        yield 400
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as t:
+            w.cleaned(t + '/c.pdf', [1], 'bw', True)
+            while w.busy:
+                yield 200
+            assert os.path.getsize(t + '/c.pdf') > 1000
+        yield 400
+        shot(w, '18_cleaned')
         w.convert()
         yield 1500
         w.stop()

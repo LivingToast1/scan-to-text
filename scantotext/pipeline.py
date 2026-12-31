@@ -1,10 +1,11 @@
 """Conversion: every page is read in a separate process, then the whole text is cleaned and compared."""
 
-import glob, hashlib, json, multiprocessing as mp, os, re, time
+import glob, hashlib, json, multiprocessing as mp, os, re, subprocess, time
 from concurrent.futures import wait, FIRST_COMPLETED
 from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
+from . import __version__
 from .source import Source, ScanError
 from .tools import BY
 
@@ -27,6 +28,7 @@ class Options:
     lines: int = 60  # lines the model reads as a sample; 0 = all
     doubts: int = -1  # doubtful lines it reads besides the sample, worst first; -1 = all
     maxtemp: int = 82  # pause above this processor temperature in degrees C; 0 = never
+    force_ocr: bool = False
 
 
 @dataclass
@@ -108,13 +110,13 @@ def size(m, k):
     return np.array(Image.fromarray(m).resize((max(1, m.shape[1] // k), max(1, m.shape[0] // k)), Image.BOX))
 
 
-def read(g, T, lang):
-    """g: page at 400 dpi -> (reading with boxes at 400 dpi, notes)"""
-    from .engine.ocrlib import page
+def read(g, T, lang, scan=None):
+    """g: page at 400 dpi; scan: the same page before upright() -> (reading with boxes at 400 dpi, notes)"""
+    from .engine.ocrlib import page, within
     from .engine.twocol import angle, cols, back, score, flow, worse
     from .engine.cover import missed, unc
     from .engine.margins import clean
-    from .engine import ruled, vocab
+    from .engine import pictures, ruled, vocab
 
     note = {}
     h, w = g.shape
@@ -143,6 +145,7 @@ def read(g, T, lang):
     pg_ = lambda z, notes, foot: page(at(z), lang, z, notes=notes, cols=foot, mark='watermark' in T)
     z = 400 if 'fine' in T else 300
     pg = None
+    t0 = time.monotonic()
     if 'index' in T:
         f = ruled.find(at(400))
         if f:
@@ -155,23 +158,44 @@ def read(g, T, lang):
             note['layout'] = '2 columns'
     if pg is None:
         pg = done(pg_(z, 'notes' in T, 'footnotes' in T), z)
+        if z == 400 and sum(len(l) for _, L in pg for _, l in L) < 150:  # large lettering is read better when smaller
+            z = 300
+            pg = done(pg_(z, 'notes' in T, 'footnotes' in T), z)
+    # an engraving or table read as solid text takes Tesseract half a minute and yields nonsense
+    patience = max(4, 5 * (time.monotonic() - t0))
     if 'repair' in T:
         s4, s8 = size(g, 4), size(g, 8)
         m0 = missed(s4, pg, 400)
         u, n = unc(s8, pg, 400)
         if n > 300 and (m0 >= 2 or u >= 120 and u > 0.03 * n):
             voc = vocab.common()
+            spots = pictures.find(size(at(300), 6))
+
+            def plain(z):  # without the pictures
+                if not spots:
+                    return at(z)
+                a = at(z).copy()
+                k = z / 50
+                for x0, y0, x1, y1 in spots:
+                    a[int(y0 * k) : int(y1 * k), int(x0 * k) : int(x1 * k)] = int(np.median(a[::7, ::7]))
+                return a
+
             S0 = score(pg)
             R = [(S0, 'kept', pg)]
+            slow = set()
             for zz in (400, 300):
                 for nm, fn in (
                     ('page', lambda: pg_(zz, 'notes' in T, True)),
-                    ('columns', lambda: cols(at(zz), lang, zz)),
+                    ('columns', lambda: cols(plain(zz), lang, zz)),
                 ):
-                    if (nm, zz) == (('columns' if note.get('layout') == '2 columns' else 'page'), z):
+                    if (nm, zz) == (('columns' if note.get('layout') == '2 columns' else 'page'), z) or nm in slow:
                         continue
                     try:
-                        q = done(fn(), zz)
+                        with within(patience):
+                            q = done(fn(), zz)
+                    except subprocess.TimeoutExpired:
+                        slow.add(nm)
+                        continue
                     except Exception:
                         continue
                     R.append((score(q), f'{nm} {zz}', q))
@@ -196,14 +220,47 @@ def read(g, T, lang):
 
         for a, L in pg:
             L[:] = [x for x in L if not (x[1][0][3] > 0.9 * h and MARK.search(' '.join(q[0] for q in x[1])))]
+    if 'clean' in T:
+        from .engine import flyers
+
+        if lang == 'eng':
+            flyers.pronoun(pg)
+        k = flyers.more(pg, (g, 255 - g) if scan is None or scan is g else (scan, g, 255 - scan), lang)
+        if k:
+            note['large'] = k
+        n = flyers.lists(pg, g)
+        if n:
+            note['items'] = n
+        if flyers.nonsense(pg):
+            note['picture'] = True
+            flyers.rest(pg)
     return [b for b in pg if b[1]], note
+
+
+def upright(g, T, lang):
+    """light print on dark ground is turned into dark print on light ground before anything else"""
+    if 'clean' not in T or g[::4, ::4].std() < 4:
+        return g
+    from .engine import flyers
+
+    return flyers.light(g, lang)
 
 
 def one(p):
     try:
         cool(O.maxtemp)
-        g = S.render(p, 400)
-        pg, note = read(g, O.tools, '+'.join(O.langs))
+        lang = '+'.join(O.langs)
+        if not O.force_ocr and S.pdf and 'confirm' not in O.tools:
+            from .layer import extract
+
+            layer = extract(S, p, lang)
+            if layer:
+                return p, *layer, None
+        s = S.render(p, 400)
+        g = upright(s, O.tools, lang)
+        pg, note = read(g, O.tools, lang, s)
+        if g is not s:
+            note['dark'] = True
         if 'letters' in O.tools and pg:
             from .engine import letterfix
 
@@ -215,13 +272,37 @@ def one(p):
         return p, [], {}, f'{type(e).__name__}: {e}'
 
 
+def tidy(a):
+    """one page of a copy without text -> files in the folder d; only their description goes back"""
+    p, colour, straighten, dpi, quality, d = a
+    try:
+        from . import clean
+
+        cool(O.maxtemp)
+        im, z = clean.one(S, p, colour, straighten, dpi)
+        data, end, head, raw = clean.packed(im, colour, z, quality)
+        for x, b in ((end, data), ('.raw', raw)):
+            if b is not None:
+                with open(os.path.join(d, f'{p}{x}'), 'wb') as f:
+                    f.write(b)
+        return p, (im.size, z, end, head), None
+    except Exception as e:
+        return p, None, f'{type(e).__name__}: {e}'
+
+
 def again(a):
-    p, pg, langs, guard, temp = a
+    p, pg, langs, guard, temp, turned = a
     try:
         from .engine import recheck
 
         cool(temp)
-        return p, recheck.page(pg, S.render(p, 400), langs, guard), None
+        g = S.render(p, 400)
+        if turned:
+            from .engine import flyers
+
+            m = flyers.dark(g)
+            g = g if m is None else flyers.flip(g, m)
+        return p, recheck.page(pg, g, langs, guard), None
     except Exception as e:
         return p, [], f'{type(e).__name__}: {e}'
 
@@ -230,7 +311,19 @@ def recheck(src, r, o, progress=lambda d, n, t: None, cancel=None):
     """double-check a finished result: safe corrections are made, open questions go to r.notes['review']"""
     from .model import order
 
-    items = [(p, pg, tuple(o.langs), 'oldspelling' in o.tools, o.maxtemp) for p, pg in zip(r.numbers, r.pages) if pg]
+    N = r.notes.get('pages', {})
+    items = [
+        (
+            p,
+            pg,
+            tuple(o.langs),
+            'oldspelling' in o.tools,
+            o.maxtemp,
+            bool((N.get(p) or N.get(str(p)) or {}).get('dark')),
+        )
+        for p, pg in zip(r.numbers, r.pages)
+        if pg and pg[0][0] != 'layer'
+    ]
     at = {p: pg for p, pg in zip(r.numbers, r.pages)}
     fixed = []
     V = []
@@ -308,7 +401,9 @@ def key(src, o):
     h = hashlib.sha256()
     h.update(
         json.dumps(
-            [[os.path.basename(p), os.path.getsize(p)] for p in src.paths]
+            [__version__]
+            + [[os.path.basename(p), os.path.getsize(p), os.stat(p).st_mtime_ns] for p in src.paths]
+            + [o.force_ocr]
             + [sorted(t for t in o.tools if t not in ('doublecheck', 'confirm')), list(o.langs)]
         ).encode()
     )
@@ -361,9 +456,12 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     stats = {}
     if 'clean' in o.tools or 'compare' in o.tools:
         progress(len(P), len(P), 'Comparing texts' if 'compare' in o.tools else 'Cleaning up')
-        stats = finish(pages, o.compare if 'compare' in o.tools else ())
+        raw = [pg for pg in pages if not pg or pg[0][0] != 'layer']
+        if raw:
+            stats = finish(raw, o.compare if 'compare' in o.tools else ())
     n = dict(
         pages=notes,
+        extracted=[p for p in P if 'layer_agreement' in notes.get(p, {})],
         stats=stats,
         words=sum(len(l) for pg in pages for _, L in pg for _, l in L),
         letters=sum(len(v.get('letters', ())) for v in notes.values()),

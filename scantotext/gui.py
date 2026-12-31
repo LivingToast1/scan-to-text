@@ -7,7 +7,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from . import APP_ID, NAME, __version__
-from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS
+from .tools import TOOLS, LANGS, DEFAULT, HELP, GROUPS, LEVELS, paced, level
 from .source import Source, ScanError, parse_pages, IMAGES
 
 CSS = '''
@@ -22,6 +22,10 @@ def texture(im):
     return Gdk.MemoryTexture.new(
         im.width, im.height, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(im.tobytes()), im.width * 3
     )
+
+
+def handler(scheme):
+    return Gio.AppInfo.get_default_for_uri_scheme(scheme) is not None
 
 
 def conf():
@@ -96,6 +100,8 @@ class Window(Adw.ApplicationWindow):
             ('review', s.review, '<Control>r'),
             ('pdf', lambda *_: s.save('.pdf'), '<Control>e'),
             ('odt', lambda *_: s.save('.odt'), '<Control><Shift>e'),
+            ('pplx', s.perplexity, None),
+            ('clean', s.clean, None),
         ):
             a = Gio.SimpleAction.new(n, None)
             a.connect('activate', lambda a, p, f=f: f())
@@ -137,6 +143,23 @@ class Window(Adw.ApplicationWindow):
         s.l_note = Gtk.Label(wrap=True, xalign=0, visible=False, margin_top=12)
         s.l_note.add_css_class('dim-label')
         g.add(s.l_note)
+        g = Adw.PreferencesGroup(title='Speed and accuracy')
+        p.add(g)
+        s.pace = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, len(LEVELS), 1)
+        s.pace.set_round_digits(0)
+        s.pace.set_draw_value(False)
+        for i in range(len(LEVELS)):
+            s.pace.add_mark(i + 1, Gtk.PositionType.BOTTOM, None)
+        s.pace.update_property([Gtk.AccessibleProperty.LABEL], ['Speed and accuracy'])
+        s.pace.set_value(level(DEFAULT))
+        g.add(s.pace)
+        b = Gtk.Box()  # labels on the marks themselves would run over the edge
+        b.append(Gtk.Label(label='Speed', xalign=0, hexpand=True))
+        b.append(Gtk.Label(label='Accuracy', xalign=1))
+        g.add(b)
+        s.l_pace = Gtk.Label(wrap=True, xalign=0, margin_top=6)
+        s.l_pace.add_css_class('dim-label')
+        g.add(s.l_pace)
         g = Adw.PreferencesGroup(title='Languages', description='Choose only those on the pages')
         p.add(g)
         s.x_lang = Adw.ExpanderRow(title='English')
@@ -163,6 +186,9 @@ class Window(Adw.ApplicationWindow):
                 s.sw[t.id] = r
             if grp == 'Accuracy':
                 acc = g
+        s.setting = False
+        s.pace.connect('value-changed', s.repace)
+        s.showpace()
         s.r_model = Adw.ActionRow(title='Local model', subtitle=os.path.basename(s.model) or 'None')
         s.r_model.set_use_markup(False)
         s.r_model.set_subtitle_lines(2)
@@ -210,6 +236,12 @@ class Window(Adw.ApplicationWindow):
         e = Gio.Menu()
         e.append('PDF document (.pdf)', 'win.pdf')
         e.append('OpenDocument text (.odt)', 'win.odt')
+        x = Gio.Menu()
+        x.append('Check with Perplexity', 'win.pplx')
+        e.append_section(None, x)
+        x = Gio.Menu()
+        x.append('Clean copy without text (.pdf)', 'win.clean')
+        e.append_section(None, x)
         c = Gio.Menu()
         c.append('Double-check and fix', 'win.double')
         c.append('Confirm with local model', 'win.confirm')
@@ -218,7 +250,11 @@ class Window(Adw.ApplicationWindow):
         s.m_small.append_section('Check the text', c)
         s.m_small.append_section(None, m)
         s.b_chk = Gtk.MenuButton(label='Check', menu_model=c, tooltip_text='Check the finished text')
-        s.b_exp = Gtk.MenuButton(label='Export', menu_model=e, tooltip_text='Save the text as PDF or .odt')
+        s.b_exp = Gtk.MenuButton(
+            label='Export',
+            menu_model=e,
+            tooltip_text='Save the text or a clean copy of the scan, or have Perplexity check it',
+        )
         h.pack_end(s.b_exp)
         h.pack_end(s.b_chk)
         s.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
@@ -301,7 +337,9 @@ class Window(Adw.ApplicationWindow):
         r = s.result is not None and not s.busy
         s.a_pdf.set_enabled(r)
         s.a_odt.set_enabled(r)
-        s.b_exp.set_sensitive(r)
+        s.a_pplx.set_enabled(r)
+        s.a_clean.set_enabled(o and not s.busy)
+        s.b_exp.set_sensitive(o and not s.busy)
         s.b_chk.set_sensitive(r)
         s.a_double.set_enabled(r)
         s.a_confirm.set_enabled(r)
@@ -332,7 +370,32 @@ class Window(Adw.ApplicationWindow):
     def langtitle(s):
         s.x_lang.set_title(', '.join(n for c, n in LANGS if s.langs[c].get_active()) or 'None chosen')
 
+    def repace(s, w):
+        """the slider sets the switches"""
+        if s.setting:
+            return
+        s.setting = True
+        T = paced(s.tools(), round(w.get_value()))
+        for t in TOOLS:
+            s.sw[t.id].set_active(t.id in T)
+        s.setting = False
+        s.showpace()
+
+    def showpace(s):
+        """the slider follows the switches"""
+        k = level(s.tools())
+        s.setting = True
+        if k:
+            s.pace.set_value(k)
+        s.setting = False
+        x = LEVELS[k - 1] if k else None
+        s.l_pace.set_label(
+            f'{x.name}. {x.summary}' if x else 'A mixed selection of tools. Move the slider to replace it.'
+        )
+
     def touched(s, row, _, t):
+        if not s.setting and hasattr(s, 'l_pace') and len(s.sw) == len(TOOLS):
+            s.showpace()
         if s.auto is None:
             row.set_subtitle(t.summary)
         elif t.id in s.auto['reasons']:
@@ -908,6 +971,218 @@ class Window(Adw.ApplicationWindow):
             s.bg(lambda: s.write(p), g)
 
         d.save(s, None, f)
+
+    # ---- pictures only
+    def clean(s):
+        from . import clean as C
+
+        try:
+            P = parse_pages(s.r_pages.get_text(), s.src.n)
+        except ScanError as e:
+            return s.error(str(e))
+        d = Adw.AlertDialog(heading=C.TITLE, body=C.ABOUT)
+        g = Adw.PreferencesGroup()
+        c = Adw.ComboRow(title='Colours', model=Gtk.StringList.new([x[1] for x in C.COLOURS]))
+        c.set_subtitle_lines(0)
+        c.connect('notify::selected', lambda *_: c.set_subtitle(C.COLOURS[c.get_selected()][2]))
+        c.set_subtitle(C.COLOURS[0][2])
+        t = Adw.SwitchRow(title='Straighten pages', active=True)
+        g.add(c)
+        g.add(t)
+        d.set_extra_child(g)
+        d.add_response('no', 'Cancel')
+        d.add_response('go', 'Save')
+        d.set_response_appearance('go', Adw.ResponseAppearance.SUGGESTED)
+        d.set_default_response('go')
+        d.set_close_response('no')
+
+        def f(_, r):
+            if r == 'go':
+                s.cleanto(P, C.COLOURS[c.get_selected()][0], t.get_active())
+
+        d.connect('response', f)
+        d.present(s)
+
+    def cleanto(s, P, colour, level):
+        d = Gtk.FileDialog(
+            title='Save the clean copy',
+            modal=True,
+            initial_name=s.src.name + ' clean.pdf',
+            filters=s.filt('PDF document', ['pdf']),
+        )
+
+        def f(d, r):
+            try:
+                x = d.save_finish(r)
+            except GLib.Error:
+                return
+            p = x.get_path() if x else None
+            if not p:
+                return s.error('This place cannot be written to.')
+            s.cleaned(p if p.lower().endswith('.pdf') else p + '.pdf', P, colour, level)
+
+        d.save(s, None, f)
+
+    def cleaned(s, path, P, colour, level):
+        from .clean import save
+
+        if any(os.path.exists(p) and os.path.exists(path) and os.path.samefile(p, path) for p in s.src.paths):
+            return s.error('Choose another name: the scan itself is never changed.')
+        s.start('Starting')
+        c = s.cancel
+        src = s.src
+
+        def done(r, e):
+            s.busy = False
+            s.state()
+            if e:
+                return (
+                    s.say('Cancelled. Nothing was saved') if c.is_set() else s.error(str(e), 'The file was not saved')
+                )
+            if r:
+                s.error('These pages could not be read and are left out: ' + ', '.join(map(str, r)))
+            s.say('Saved ' + os.path.basename(path))
+            s.tell('Clean copy finished', os.path.basename(path))
+
+        s.bg(lambda: save(src, path, P, colour, level, progress=s.tick, cancel=c), done)
+
+    # ---- Perplexity
+    def perplexity(s):
+        """scan and text for a check by Perplexity; the explanation can be switched off"""
+        from . import perplexity as X
+
+        if config().get('perplexity'):
+            return s.handover()
+        d = Adw.Dialog(title=X.TITLE, content_width=600, content_height=640)
+        v = Adw.ToolbarView()
+        v.add_top_bar(Adw.HeaderBar())
+        d.set_child(v)
+        b = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=6,
+            margin_bottom=12,
+            margin_start=18,
+            margin_end=18,
+        )
+        v.set_content(b)
+        l = Gtk.Label(label=X.COST, wrap=True, xalign=0)
+        l.add_css_class('heading')
+        b.append(l)
+        b.append(Gtk.Label(label=X.SENT, wrap=True, xalign=0))
+        h = Gtk.Box(spacing=12)
+        l = Gtk.Label(label='Prompt for the chat', xalign=0, hexpand=True)
+        l.add_css_class('heading')
+        h.append(l)
+        cp = Gtk.Button(label='Copy', tooltip_text='Copy the prompt')
+        h.append(cp)
+        b.append(h)
+        t = Gtk.TextView(
+            editable=False,
+            monospace=True,
+            wrap_mode=Gtk.WrapMode.WORD_CHAR,
+            top_margin=10,
+            bottom_margin=10,
+            left_margin=10,
+            right_margin=10,
+        )
+        t.get_buffer().set_text(X.PROMPT)
+        t.update_property([Gtk.AccessibleProperty.LABEL], ['Prompt for the chat'])
+        b.append(Gtk.ScrolledWindow(child=t, vexpand=True, has_frame=True, min_content_height=120))
+        b.append(
+            Gtk.Label(
+                label='Next you choose where to save the files. Then the folder and Perplexity open: attach the files, paste the prompt and send.',
+                wrap=True,
+                xalign=0,
+            )
+        )
+        no = Gtk.CheckButton(label=X.AGAIN)
+        b.append(no)
+        B = Gtk.Box(halign=Gtk.Align.END, spacing=8, margin_top=8, margin_bottom=8, margin_end=12)
+        c = Gtk.Button(label='Cancel')
+        c.connect('clicked', lambda *_: d.close())
+        go = Gtk.Button(label='Save files and open Perplexity')
+        go.add_css_class('suggested-action')
+        B.append(c)
+        B.append(go)
+        v.add_bottom_bar(B)
+
+        def copy(*_):
+            s.get_clipboard().set(X.PROMPT)
+            cp.set_label('Copied')
+
+        def start(*_):
+            if no.get_active():
+                keep(perplexity=True)
+            d.close()
+            s.handover()
+
+        cp.connect('clicked', copy)
+        go.connect('clicked', start)
+        s.pplx = (d, cp, no, go)
+        d.present(s)
+
+    def handover(s):
+        from . import perplexity as X
+
+        r, src, join = s.result, s.src, s.textok
+
+        def f(d, a):
+            try:
+                x = d.select_folder_finish(a).get_path()
+            except GLib.Error:
+                return
+            if not x:
+                return s.error('This place cannot be written to.')
+
+            def g(P, e):
+                if e:
+                    return s.error(str(e), 'The files were not saved')
+                s.get_clipboard().set(X.PROMPT)
+                w = X.large(P)
+                if w:
+                    return s.error(w, 'The files were saved, but one is too large')
+                s.launch(P)
+
+            s.say('Saving the files for Perplexity')
+            s.bg(lambda: X.files(r, src, join, x), g)
+
+        Gtk.FileDialog(title='Choose where to save the files for Perplexity', modal=True).select_folder(s, None, f)
+
+    def launch(s, P):
+        """the folder with the files, then the installed app or, without one, the web page"""
+        from . import perplexity as X
+
+        def told(where):
+            t = Adw.Toast(title=f'Files saved, prompt copied. Attach the files in {where}, paste and send', timeout=15)
+            if config().get('perplexity'):
+                t.set_button_label('Show notice')
+                t.connect('button-clicked', lambda *_: (keep(perplexity=False), s.perplexity()))
+            s.toasts.add_toast(t)
+
+        def web():
+            s.browse(X.WEB)
+            told('your browser')
+
+        def app(*_):
+            if sys.platform == 'darwin':
+                import subprocess
+
+                ok = subprocess.run(['open', '-a', 'Perplexity'], capture_output=True).returncode == 0
+                return told('the Perplexity app') if ok else web()
+            if not handler(X.APP):
+                return web()
+
+            def f(l, r):
+                try:
+                    l.launch_finish(r)
+                except GLib.Error:
+                    return web()
+                told('the Perplexity app')
+
+            Gtk.UriLauncher.new(X.APP + '://').launch(s, None, f)
+
+        Gtk.FileLauncher.new(Gio.File.new_for_path(P[0])).open_containing_folder(s, None, app)
 
     # ---- dialogs
     def helppage(s):

@@ -1,6 +1,6 @@
 """Page reading: layout, footnote columns, marginal notes beside the justified text edge, watermark removal."""
 
-import os, re, subprocess, tempfile
+import contextlib, os, re, subprocess, tempfile, threading, time
 import numpy as np
 from .edges import edges
 
@@ -27,8 +27,22 @@ def _pnm(a):
     return b'P5\n%d %d\n255\n' % (a.shape[1], a.shape[0]) + a.tobytes()
 
 
+_limit = threading.local()
+
+
+@contextlib.contextmanager
+def within(seconds):
+    """readings started inside, on this thread, raise subprocess.TimeoutExpired once the time is up"""
+    _limit.end = time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        _limit.end = None
+
+
 def _run(source, data, lang, psm, dpi):
     """start Tesseract once -> {picture number: [(line key,[[word,confidence,x0,y0,x1,y1]])]}"""
+    end = getattr(_limit, 'end', None)
     r = subprocess.run(
         [
             TESS,
@@ -47,6 +61,7 @@ def _run(source, data, lang, psm, dpi):
         ],
         input=data,
         capture_output=True,
+        timeout=None if end is None else max(0.01, end - time.monotonic()),
     )
     if r.returncode or b'level' not in r.stdout[:40]:
         raise RuntimeError('tesseract: ' + r.stderr.decode('utf8', 'replace')[-200:])
@@ -175,6 +190,8 @@ def page(a, lang, dpi=400, hi=None, notes=True, cols=True, mark=True):
     den = np.convolve(den, np.ones(9) / 9, 'same')
     md = np.median(den[len(den) // 5 : -len(den) // 5])
     ok = np.where(den > 0.55 * md)[0]
+    if not len(ok):
+        return [('body', full)]
     L, R = int(X0 + ok[0]), int(X0 + ok[-1])
     out = []
     g = gutter(I, X0, X1 + 1, Y0, min(Y1 + 6, a.shape[0]), K) if cols else None

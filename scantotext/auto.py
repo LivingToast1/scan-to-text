@@ -27,7 +27,7 @@ def sample(p):
 
     S = pipeline.S
     pipeline.cool(82)
-    g = S.render(p, 400)
+    g = pipeline.upright(S.render(p, 400), ('clean',), 'eng')
     r = dict(page=p, native=S.native(p), stored=S.words(p))
     if g.std() < 4:
         return dict(r, words=0)
@@ -283,7 +283,7 @@ def decide(R, compare=False, model=False):
         ),
     )
     if sum(r['stored'] > 50 for r in T) >= 0.6 * n:
-        notes.append('This PDF already contains text. If that text is good, no conversion is needed.')
+        notes.append('Convert checks existing text against the page and reads the scan where needed.')
     q = st.mean(r['conf'] for r in T)
     if q < 70 and not frk and not heb:
         notes.append('The samples were hard to read. Expect more errors than usual.')

@@ -252,6 +252,7 @@ def confirm(
         (p, bi, li, l)
         for p, pg in zip(r.numbers, r.pages)
         for bi, (t, L) in enumerate(pg)
+        if t != 'layer'
         for li, (k, l) in enumerate(L)
         if any(re.search(r'\w', w[0]) for w in l)
     ]
