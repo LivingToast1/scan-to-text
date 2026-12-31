@@ -290,13 +290,13 @@ def one(p):
 
 def tidy(a):
     """one page of a copy without text -> files in the folder d; only their description goes back"""
-    p, colour, straighten, dpi, quality, d = a
+    p, colour, straighten, dpi, quality, d, target = a
     try:
         from . import clean
 
         cool(O.maxtemp)
         im, z = clean.one(S, p, colour, straighten, dpi)
-        data, end, head, raw = clean.packed(im, colour, z, quality)
+        data, end, head, raw = clean.packed(im, colour, z, quality, target)
         for x, b in ((end, data), ('.raw', raw)):
             if b is not None:
                 with open(os.path.join(d, f'{p}{x}'), 'wb') as f:

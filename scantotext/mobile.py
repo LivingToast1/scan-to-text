@@ -232,8 +232,11 @@ class App:
 
     def has_recovered_models(s):
         parent = os.path.dirname(os.path.abspath(s.modeldir()))
-        with os.scandir(parent) as entries:
-            return any(e.name.startswith('recovered-') and e.is_dir(follow_symlinks=False) for e in entries)
+        try:
+            with os.scandir(parent) as entries:
+                return any(e.name.startswith('recovered-') and e.is_dir(follow_symlinks=False) for e in entries)
+        except OSError:
+            return False  # An unavailable recovery hint must not prevent startup.
 
     def modelname(s):
         from .model import find
@@ -254,7 +257,7 @@ class App:
 
         def park(path):
             import tempfile
-            folder = tempfile.mkdtemp(prefix='recovered-', dir=os.path.dirname(dest))
+            folder = tempfile.mkdtemp(prefix='recovered-', dir=os.path.dirname(os.path.abspath(dest)))
             saved = os.path.join(folder, 'model')
             os.rename(path, saved)
             return saved

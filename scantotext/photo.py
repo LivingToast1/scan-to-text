@@ -257,7 +257,18 @@ def even(im):
     g = np.asarray(im, np.float32) / paper(im)
     d = float(np.percentile(g[::4, ::4], 1))
     d = min(d, 0.6)
-    return Image.fromarray(np.clip((g - d) / (0.93 - d) * 255, 0, 255).astype(np.uint8))
+    g -= d
+    g /= 0.93 - d
+    g *= 255
+    return Image.fromarray(np.clip(g, 0, 255, out=g).astype(np.uint8))
+
+
+def _fold_maxima(q, f):
+    """Cyclic maxima 3 through f-1 pixels away, without a stack of shifted images."""
+    w = q.shape[1]
+    padded = np.pad(q, ((0, 0), (f - 1, f - 1)), mode='wrap')
+    windows = np.lib.stride_tricks.sliding_window_view(padded, f - 3, axis=1)
+    return windows[:, :w].max(-1), windows[:, -w:].max(-1)
 
 
 def binding(im):
@@ -283,8 +294,7 @@ def binding(im):
         q = np.percentile(
             a[y[:, None], X.clip(0, w - 1)].reshape(n, -1, w), 85, axis=1
         )  # the paper between the lines of print
-        L = np.max([np.roll(q, j, 1) for j in range(3, f)], 0)
-        R = np.max([np.roll(q, -j, 1) for j in range(3, f)], 0)
+        L, R = _fold_maxima(q, f)
         t = np.minimum(np.minimum(np.roll(q, 1, 1), q), np.roll(q, -1, 1))
         D = 1 - t / np.maximum(np.minimum(L, R), 1)
         z = np.where(ok, np.median(D, 0) + np.sort(D, 0)[2], -1)

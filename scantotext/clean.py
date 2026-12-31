@@ -42,8 +42,18 @@ def black(g, dpi):
         return np.asarray(Image.fromarray(x.astype(np.float32)).resize((w, h), Image.BILINEAR))
 
     m = soft(a)
-    d = np.sqrt(np.maximum(soft(a * a) - m * m, 0))
-    return a > m * (1 + 0.18 * (d / 128 - 1))
+    # Reuse the variance buffer. Keep the original float32 operation order.
+    np.square(a, out=a)
+    d = a
+    np.subtract(soft(a), m * m, out=d)
+    np.maximum(d, 0, out=d)
+    np.sqrt(d, out=d)
+    d /= 128
+    d -= 1
+    d *= 0.18
+    d += 1
+    d *= m
+    return g > d
 
 
 def one(src, p, colour, straighten, dpi):
@@ -65,7 +75,7 @@ def one(src, p, colour, straighten, dpi):
     return im, z
 
 
-def packed(im, colour, dpi, quality):
+def packed(im, colour, dpi, quality, target='both'):
     """-> (file bytes, ending, entries of the PDF picture, bytes of the PDF picture)"""
     b = io.BytesIO()
     if colour != 'bw':
@@ -76,7 +86,11 @@ def packed(im, colour, dpi, quality):
 
     B = black(np.asarray(im), dpi)
     im = Image.fromarray(B)
-    im.save(b, 'PNG', optimize=True, dpi=(dpi, dpi))
+    if target != 'pdf':
+        im.save(b, 'PNG', optimize=True, dpi=(dpi, dpi))
+    if target == 'zip':
+        return b.getvalue(), '.png', None, None
+    png = None if target == 'pdf' else b.getvalue()
     head = '/ColorSpace /DeviceGray /BitsPerComponent 1 '
     try:  # as fax machines do it: smallest for print
         t = io.BytesIO()
@@ -85,7 +99,7 @@ def packed(im, colour, dpi, quality):
             x, y = q.tag_v2[273], q.tag_v2[279]
             if len(x) == 1 and q.tag_v2.get(266, 1) == 1:
                 return (
-                    b.getvalue(),
+                    png,
                     '.png',
                     head
                     + f'/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {im.width} /Rows {im.height} /BlackIs1 {"false" if q.tag_v2[262] == 0 else "true"} >>',
@@ -93,7 +107,7 @@ def packed(im, colour, dpi, quality):
                 )
     except (OSError, KeyError, ValueError):
         pass  # Pillow without libtiff
-    return b.getvalue(), '.png', head + '/Filter /FlateDecode', zlib.compress(np.packbits(B, 1).tobytes(), 9)
+    return png, '.png', head + '/Filter /FlateDecode', zlib.compress(np.packbits(B, 1).tobytes(), 9)
 
 
 class Pdf:
@@ -168,7 +182,9 @@ def save(
         progress(0, len(P), 'Starting')
         pool = L.Pool(src, L.Options(maxtemp=maxtemp), min(L.workers(workers), len(P)))
         got = {}
-        for p, q, e in pool.run(L.tidy, [(p, colour, straighten, dpi, quality, tmp) for p in P], cancel):
+        target = 'pdf' if dst.lower().endswith('.pdf') else 'zip'
+        jobs = [(p, colour, straighten, dpi, quality, tmp, target) for p in P]
+        for p, q, e in pool.run(L.tidy, jobs, cancel):
             got[p] = q
             if e:
                 err[p] = e
@@ -176,7 +192,7 @@ def save(
         pool = None
         if len(err) == len(P):
             raise ScanError('No page could be cleaned: ' + next(iter(err.values())))
-        pdf = dst.lower().endswith('.pdf')
+        pdf = target == 'pdf'
         with open(part, 'wb') as f:
             z = Pdf(f, title or src.name.replace('_', ' ')) if pdf else zipfile.ZipFile(f, 'w', zipfile.ZIP_STORED)
             for p in P:

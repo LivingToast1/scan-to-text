@@ -1,10 +1,10 @@
 """Writes one text page per scan page."""
 
 import re, os, warnings
-from fpdf import FPDF
+
 from fontTools.ttLib import TTFont
 from .vocab import DATA
-from .correct import inlex, D
+
 from .scripts import SPECIAL, line, script
 
 F = os.path.join(DATA, 'DejaVuSerif.ttf')
@@ -49,6 +49,8 @@ def paras(pg, join=True):
                 n = re.match(r"([^\W\d_]+)", t)
                 if m and n and n[1][0].islower() and join:
                     a, b = m[1], n[1]
+                    from .correct import inlex, D
+
                     keep = not inlex(a + b) and a.lower() in D and b.lower() in D and len(a) > 2 and len(b) > 2
                     cur = cur + t if keep else cur[:-1] + t
                 else:
@@ -97,6 +99,8 @@ def make(pages, title, dst, source, numbers=None, join=True, blank=(), notices=N
         if notices is not None:
             notices.append(message)
         warnings.warn(message, UserWarning, stacklevel=2)
+
+    from fpdf import FPDF
 
     pdf = FPDF(unit='pt', format='letter')
     pdf.set_auto_page_break(False)

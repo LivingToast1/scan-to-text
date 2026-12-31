@@ -8,8 +8,7 @@ from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
 
-from fpdf.bidi import BidiParagraph
-from fpdf.enums import TextDirection
+
 from fontTools.pens.basePen import BasePen
 from .vocab import DATA
 
@@ -41,6 +40,8 @@ def script(c):
 
 def runs(text):
     # Resolve bidi before splitting by font. Shape in logical order, draw in visual order.
+    from fpdf.bidi import BidiParagraph
+
     bidi = BidiParagraph(text)
     fonts = []
     for word in re.findall(r'\s+|\S+', text):
@@ -191,6 +192,9 @@ def line(pdf, text, size, x=None, y=None, width=492):
                 advance += dx * scale
     if x is None:
         return advance
+    from fpdf.bidi import BidiParagraph
+    from fpdf.enums import TextDirection
+
     if BidiParagraph(text).base_direction == TextDirection.RTL:
         x += max(0, width - advance)
     # A mixed line may reorder numbers or whole runs. Supply its logical reading

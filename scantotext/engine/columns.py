@@ -68,6 +68,40 @@ def yc(l):
     return float(np.median([(w[3] + w[5]) / 2 for w in l]))
 
 
+def _patch_rows(rows, out, lang, dpi, pad):
+    """Read disjoint row neighborhoods together, preserving mode and tie order."""
+    if not rows:
+        return 0
+    pictures = [row[-1] for row in rows]
+    best = [None] * len(rows)
+    for psm, z in dict.fromkeys(((7, dpi), (7, 300), (13, 300))):
+        if z != dpi and psm == 7:
+            pictures = [
+                np.array(Image.fromarray(q).resize((q.shape[1] * z // dpi, q.shape[0] * z // dpi), Image.LANCZOS))
+                for q in pictures
+            ]
+        if len(pictures) == 1:
+            readings = [tess(pictures[0], lang, psm, z)]
+        else:
+            readings = tess_many(pictures, lang, psm, z)
+        scale = dpi / z
+        for i, reading in enumerate(readings):
+            top = rows[i][3]
+            words = [
+                [t, c, x * scale - pad, y * scale - pad + top, r * scale - pad, b * scale - pad + top]
+                for _, line in reading for t, c, x, y, r, b in line
+            ]
+            if words and (best[i] is None or lexscore(words) > lexscore(best[i])):
+                best[i] = words
+    count = 0
+    for (y, near, good, _, _), words in zip(rows, best):
+        if words and lexscore(words) > good + 2:
+            out[:] = [o for o in out if not any(o is t for t in near)]
+            out.append([y, lexscore(words), words])
+            count += 1
+    return count
+
+
 def column(img, lang, D=400, modes=((6, 400), (6, 300))):
     """img: straight greyscale column at D dpi -> [((block,par,line),words)] in img pixels"""
     K = D / 300
@@ -145,6 +179,7 @@ def column(img, lang, D=400, modes=((6, 400), (6, 300))):
         out.append([g['y'], s[0], s[3]])
     # printed rows that no reading covers well
     n = 0
+    pending = []
     for a, b in B:
         if b - a > 1.7 * lh:
             continue
@@ -152,6 +187,11 @@ def column(img, lang, D=400, modes=((6, 400), (6, 300))):
         x = np.where(I[a:b].sum(0) > 0)[0]
         if len(x) < 60 * K or x[-1] - x[0] < 60 * K:
             continue
+        # A preceding patch can remove or add a neighbor. Flush before scoring
+        # any row whose search window intersects a pending one.
+        if len(pending) >= 12 or any(abs(row[0] - y) <= 0.56 * lh for row in pending):
+            n += _patch_rows(pending, out, lang, D, pad)
+            pending.clear()
         near = [o for o in out if abs(o[0] - y) < 0.28 * lh]
         cov = np.zeros(W, bool)
         for o in near:
@@ -164,32 +204,10 @@ def column(img, lang, D=400, modes=((6, 400), (6, 300))):
         if c > 0.9 and good > 0.55 * chars:
             continue
         p = int(0.14 * lh)
-        q = np.pad(img[max(0, a - p) : b + p], pad, constant_values=bg)
-        best = None
-        for psm, z in ((7, D), (7, 300), (13, 300)):
-            m = (
-                q
-                if z == D
-                else np.array(Image.fromarray(q).resize((q.shape[1] * z // D, q.shape[0] * z // D), Image.LANCZOS))
-            )
-            s = D / z
-            l = [
-                [
-                    w[0],
-                    w[1],
-                    w[2] * s - pad,
-                    w[3] * s - pad + max(0, a - p),
-                    w[4] * s - pad,
-                    w[5] * s - pad + max(0, a - p),
-                ]
-                for _, L in tess(m, lang, psm, z)
-                for w in L
-            ]
-            if l and (best is None or lexscore(l) > lexscore(best)):
-                best = l
-        if best and lexscore(best) > good + 2:
-            out = [o for o in out if not any(o is t for t in near)] + [[y, lexscore(best), best]]
-            n += 1
+        top = max(0, a - p)
+        q = np.pad(img[top : b + p], pad, constant_values=bg)
+        pending.append((y, near, good, top, q))
+    n += _patch_rows(pending, out, lang, D, pad)
     out = [
         o
         for o in out
