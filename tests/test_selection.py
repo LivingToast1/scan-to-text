@@ -16,6 +16,55 @@ def sample(**kwargs):
 
 
 class Selection(unittest.TestCase):
+    def test_hebrew_marks_and_noise(self):
+        tokens = ['שָׁלוֹם', '\u200fבָּרָא\u200e', 'אֵת', 'שָׁלוֹם']
+        self.assertEqual(auto.hebrew_words([[w, 88] for w in tokens]), (4, False))
+        self.assertEqual(auto.hebrew_words([['שלום', 92]]), (0, True))
+        self.assertEqual(auto.hebrew_words([['שלום', 91]] * 6), (0, True))
+        self.assertEqual(auto.hebrew_words([[w, 20] for w in tokens]), (0, False))
+        self.assertEqual(auto.hebrew_words([[w, 95] for w in ('א', '־', 'abאב', 'λόγος', '123')]), (0, False))
+
+    def test_hebrew_choice_and_mixed_pages(self):
+        short = sample(words=9, hebrew=7, lang={l: 0 for l in auto.FW})
+        chosen = auto.decide([short])
+        self.assertEqual(chosen['langs'], ['heb'])
+        self.assertFalse({'letters', 'doublecheck'} & set(chosen['tools']))
+        self.assertEqual(auto.decide([sample(), short])['langs'], ['eng', 'heb'])
+        self.assertEqual(auto.decide([sample(hebrew=9)])['langs'], ['eng', 'heb'])
+        mixed = auto.decide([sample(hebrew=9)], installed=('eng',))
+        self.assertEqual(mixed['langs'], ['eng'])
+        self.assertIn('heb', mixed['language_warning'])
+        weak = auto.decide([sample(hebrew_hint=True)])
+        self.assertEqual(weak['langs'], ['eng'])
+        self.assertIn('Hebrew', ' '.join(weak['notes']))
+
+    def test_english_in_is_not_latin(self):
+        page = sample(words=60, lang={'eng': 16, 'lat': 8}, shared_in=8)
+        self.assertEqual(auto.decide([page])['langs'], ['eng'])
+        page['lang']['lat'] += 6
+        self.assertEqual(auto.decide([page])['langs'], ['eng', 'lat'])
+
+    def test_hebrew_sampling_and_empty_first_read(self):
+        src = Mock()
+        src.render.return_value = np.arange(300 * 400, dtype=np.uint8).reshape(300, 400)
+        src.words.return_value = 0
+        src.native.return_value = 400
+        line = [[w, 90, i * 40, 20, i * 40 + 30, 40] for i, w in enumerate(['שלום', 'לכם', 'היום'])]
+        rows = [((1, 1, 1), line)]
+        with (
+            patch.object(pipeline, 'S', src),
+            patch.object(pipeline, 'O', pipeline.Options(langs=('eng', 'heb'), maxtemp=78)),
+            patch.object(pipeline, 'upright', side_effect=lambda a, *args: a),
+            patch('scantotext.engine.ocrlib.page', side_effect=[[('body', rows)], []]) as page,
+            patch('scantotext.engine.ocrlib.tess', return_value=rows) as retry,
+        ):
+            self.assertEqual(auto.sample(1)['hebrew'], 3)
+            self.assertEqual(page.call_args.args[1], 'eng+heb')
+            retry.assert_not_called()
+            self.assertEqual(auto.sample(1)['hebrew'], 3)
+            retry.assert_called_once()
+            self.assertEqual(retry.call_args.args[1], 'heb')
+
     def test_every_slider_combination(self):
         others = set(tools.BY) - tools.PACE
         expected = {frozenset(l.tools): i for i, l in enumerate(tools.LEVELS, 1)}

@@ -1,6 +1,6 @@
 """Automatic choice of tools from a few sample pages."""
 
-import collections, re, statistics as st
+import collections, re, statistics as st, unicodedata
 from .pipeline import Pool, Options, workers, size, languages
 from . import pipeline
 from .tools import DEFAULT, LANGS, TOOLS
@@ -16,7 +16,34 @@ FW = {
     'spa': 'el la de que los las y en por una con del para',
 }
 FW = {l: set(w.split()) for l, w in FW.items()}
-ALL = 'eng+lat+deu+fra+ita+spa+grc'
+ALL = 'eng+lat+deu+fra+ita+spa+grc+heb'
+HEBREW = re.compile(r'[א-ת]{2,}')
+
+
+def hebrew_words(words):
+    """Return the script count and whether a shorter passage merits manual review."""
+    forms = []
+    hint = False
+    for word in words:
+        text, confidence = word[:2]
+        if confidence < 45 or not re.search(r'[א-ת\ufb1d-\ufb4f]', text):
+            continue
+        # Vowel points and cantillation can separate every pair of letters.
+        letters = ''.join(ch for ch in unicodedata.normalize('NFKD', text) if ch.isalpha())
+        if HEBREW.fullmatch(letters):
+            forms.append(letters)
+            hint |= confidence >= 80 and len(letters) >= 3
+    count = len(forms) if len(forms) >= 3 and len(set(forms)) >= 2 else 0
+    return count, bool(hint and not count)
+
+
+def hebrew_count(row):
+    if 'hebrew' in row:
+        return row['hebrew']
+    # Older sample reports recorded only the Hebrew-only retry and its share.
+    if row.get('hebn', 0) > 0.6 and row.get('heb', 0) > max(50, row['conf']):
+        return round(row['words'] * row['hebn'])
+    return 0
 
 
 def sample(p):
@@ -47,6 +74,7 @@ def sample(p):
     a = np.array(Image.fromarray(m).resize((m.shape[1] * 3 // 4, m.shape[0] * 3 // 4), Image.LANCZOS))
     pg = page(a, lang, 300, mark=False)
     W = [w for _, L in pg for _, l in L for w in l]
+    hebrew, hint = hebrew_words(W)
     P = [w[0].strip('.,;:()[]"\'').lower() for w in W]
     lines = lambda tag: sum(
         1
@@ -59,6 +87,8 @@ def sample(p):
     f = ruled.find(m)
     r.update(
         words=sum(len(x) > 1 for x in P),
+        hebrew=hebrew,
+        hebrew_hint=hint,
         angle=t,
         conf=float(np.mean([w[1] for w in W])) if W else 0,
         margin=lines('margin'),
@@ -68,6 +98,7 @@ def sample(p):
         ruled=f[0] if f else 0,
         mark=any(MARK.search(' '.join(w[0] for w in l)) and l[0][3] > 0.9 * a.shape[0] for _, L in pg for _, l in L),
         old=sum(bool(OLD.match(x)) for x in P),
+        shared_in=P.count('in'),
         lang={l: sum(x in s for x in P) for l, s in FW.items()},
         greek=sum(bool(re.search('[Ͱ-Ͽἀ-῿]{3}', x)) for x in P),
         poly=sum(bool(re.search('[ἀ-῿]', x)) for x in P),
@@ -75,13 +106,17 @@ def sample(p):
         two=bool(two(m)),
         missed=missed(size(g, 4), scale(pg, t, g, a), 400),
     )
-    if W and r['conf'] < 65 and 'frk' in installed:  # perhaps Fraktur
+    if W and r['conf'] < 65 and 'frk' in installed and not hebrew:  # perhaps Fraktur
         F = [w for _, l in tess(a, 'frk', 3, 300) for w in l]
         r['frk'] = float(np.mean([w[1] for w in F])) if F else 0
-    if W and r['conf'] < 60 and 'heb' in installed:
+    if not hebrew and r['conf'] < 60 and 'heb' in installed and lang != 'heb':
         F = [w for _, l in tess(a, 'heb', 3, 300) for w in l]
         r['heb'] = float(np.mean([w[1] for w in F])) if F else 0
-        r['hebn'] = sum(bool(re.search('[א-ת]{2}', w[0])) for w in F) / max(1, len(F))
+        count, _ = hebrew_words(F)
+        r['hebn'] = count / max(1, len(F))
+        if r['hebn'] > 0.6 and r['heb'] > max(50, r['conf']):
+            r['hebrew'] = count
+            r['words'] = max(r['words'], count)
     return r
 
 
@@ -145,9 +180,11 @@ def choose(
 
 def decide(R, compare=False, model=False, *, installed=None):
     fallback = installed[0] if installed else 'eng'
-    T = [r for r in R if r['words'] > 40]
+    T = [r for r in R if r['words'] > 40 or hebrew_count(r) >= 3]
     why = {}
     notes = []
+    if any(r.get('hebrew_hint') for r in R) and not any(hebrew_count(r) for r in R):
+        notes.append('Possible Hebrew text. Check the sample pages and select Hebrew if needed.')
     n = len(T)
     if not T:
         notes.append(
@@ -226,11 +263,10 @@ def decide(R, compare=False, model=False, *, installed=None):
         L.update(r['lang'])
     tot = sum(L.values()) or 1
     frk = [r for r in T if r.get('frk', 0) > r['conf'] + 12]
-    heb = [r for r in T if r.get('hebn', 0) > 0.6 and r.get('heb', 0) > r['conf']]
+    heb = [count for r in T if (count := hebrew_count(r)) >= 3]
+    heb_count = sum(heb)
     langs = []
-    if len(heb) >= 0.5 * n:
-        langs = ['heb']
-    elif len(frk) >= 0.5 * n:
+    if len(frk) >= 0.5 * n and not heb:
         langs = ['frk']
     else:
         # a language counts when it leads on a page or holds a real share of all function words
@@ -242,12 +278,17 @@ def decide(R, compare=False, model=False, *, installed=None):
             for l, x in L.most_common()
             if x >= 0.15 * tot and lead[l] or lead[l] >= max(1, 0.2 * n) and x >= 0.1 * tot
         ]
-        if 'eng' in langs and 'lat' not in langs and L['lat'] - T_in(T) >= 0.02 * W:
+        # "in" alone is not evidence of a Latin passage in English.
+        latin = L['lat'] - sum(r.get('shared_in', 0) for r in T)
+        if 'eng' in langs and 'lat' not in langs and latin >= 0.02 * W:
             langs.append('lat')
         g = sum(r['greek'] for r in T)
         po = sum(r['poly'] for r in T)
         if g >= max(3, 0.002 * W):
             langs.append('grc' if po > 0.1 * g or g < 0.3 * W else 'ell')
+        if heb:
+            langs.insert(0 if heb_count > W / 2 else len(langs), 'heb')
+            notes.append(f'Hebrew script found on {of(len(heb))}. Check vowel points and mixed-language lines.')
         if not langs:
             langs = [fallback]
             notes.append('The language could not be recognised. Choose it by hand.')
@@ -283,9 +324,10 @@ def decide(R, compare=False, model=False, *, installed=None):
     )
     put('compare', compare, 'You supplied another text.', 'No other text was supplied.')
     g = sum(r['greek'] for r in T)
+    latin_script = set(langs) - {'heb', 'grc', 'ell'}
     put(
         'doublecheck',
-        bool(langs) and 'heb' not in langs and (not set(langs) & {'grc', 'ell'} or g < 0.3 * W),
+        bool(latin_script) and (len(latin_script) == len(langs) or g + heb_count < 0.3 * W),
         'Recommended for every scan in Latin letters.',
         'Greek and Hebrew words cannot be checked.' if langs else 'Choose an installed language first.',
     )
@@ -311,7 +353,3 @@ def decide(R, compare=False, model=False, *, installed=None):
     if missing:
         result.update(language_warning=message, needs_language=not langs)
     return result
-
-
-def T_in(T):
-    return sum(r['lang']['eng'] for r in T) * 0.13  # "in" is also English
