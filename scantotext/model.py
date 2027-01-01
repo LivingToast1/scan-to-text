@@ -2,6 +2,7 @@
 The model runs in llama.cpp's server, reached through a private socket file: nothing goes over the network."""
 
 import base64, glob, http.client, io, json, math, os, random, re, shutil, socket, subprocess, tempfile, time
+import threading
 from .source import ScanError
 
 SEARCH_MODEL = 'Qwen3-1.7B-Q8_0.gguf'
@@ -76,9 +77,13 @@ def find(path):
     d = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
     G = sorted(glob.glob(glob.escape(d) + '/*.gguf'))
     mm = [g for g in G if 'mmproj' in os.path.basename(g).lower()]
-    M = [g for g in G if g not in mm and os.path.basename(g) != SEARCH_MODEL]
+    from . import registry
+    def text_file(g):
+        k = registry.known(os.path.basename(g))
+        return k and k[0]['role'] == 'text'
+    M = [g for g in G if g not in mm and not text_file(g)]
     if not os.path.isdir(path):
-        if path in mm or os.path.basename(path) == SEARCH_MODEL or not path.lower().endswith('.gguf'):
+        if path in mm or text_file(path) or not path.lower().endswith('.gguf'):
             raise ScanError(WANT)
         M = [path]
     if not M and not mm:
@@ -95,9 +100,9 @@ def find(path):
         raise ScanError(
             'This folder holds more than one model. Keep one model and its picture part in a folder of their own.'
         )
-    for f in M + mm:
-        k = next((k for k in FILES if k['name'] == os.path.basename(f)), None)
-        if os.path.getsize(f) < (0.98 * k['size'] if k else 1):
+    own = [f for f in mm if registry.known(os.path.basename(f)) and registry.pair(M[0], f)]
+    for f in M + (own or mm):
+        if os.path.getsize(f) < 1 or not registry.plausible(f):
             raise ScanError(
                 f'{os.path.basename(f)} is not complete. Wait until the download has finished, or download it again.'
             )
@@ -113,7 +118,10 @@ def find(path):
         'bf',
         'model',
     }
-    return M[0], max(mm, key=lambda f: len(st(f) & st(M[0])))
+    got = own[0] if own else max(mm, key=lambda f: len(st(f) & st(M[0])))
+    if not registry.pair(M[0], got):
+        raise ScanError('This picture part belongs to a different model. Put the model file together with its own picture part.')
+    return M[0], got
 
 
 class _C(http.client.HTTPConnection):
@@ -135,65 +143,142 @@ class Reader:
         e = engine()
         if not e:
             raise ScanError('The program that runs local models (llama-server from llama.cpp) is not installed.')
-        s.prompt = (
-            'Text Recognition:'
-            if 'glm-ocr' in s.name.lower()
-            else 'Read the text in this image. Write exactly the words printed, keeping the old spelling. Write nothing else.'
-        )
+        from . import registry
+
+        # the one place a model is loaded: every listed file is hashed here (once; later runs use the mark)
+        state = {f: registry.status(f) for f in (s.model, s.mm) if f}
+        bad = [f for f, x in state.items() if x == 'failed']
+        if bad:
+            raise ScanError(os.path.basename(bad[0]) + ' did not pass verification. Download it again.')
+        s.listed = state[s.model] == 'verified'
+        k = registry.known(os.path.basename(s.model))
+        s.prompt = k[0]['prompt'] if s.listed and not search and k[0]['prompt'] else registry.GENERIC
         s.d = tempfile.mkdtemp(prefix='stt')
         s.sock = s.d + '/m.sock'
         s.log = open(s.d + '/log', 'w+')
+        s.drain = None
         env = dict(os.environ)
         env['LD_LIBRARY_PATH'] = os.path.dirname(e) + ':' + env.get('LD_LIBRARY_PATH', '')
-        from .pipeline import Cancelled
+        from . import gpu
 
+        # The processor unless the user switched the graphics card on; said outright either way, because
+        # llama-server would otherwise take a card by itself. A model that fails to load on the card is
+        # loaded again on the processor, and the report says which of the two did the work.
+        plan = gpu.plan([s.model, s.mm])
+        s.backend, s.backend_note = plan['backend'], plan['note']
         try:
-            s.p = subprocess.Popen(
-                [
-                    e,
-                    '-m',
-                    s.model,
-                    *(['--jinja', '--no-warmup'] if search else ['--mmproj', s.mm]),
-                    '--host',
-                    s.sock,
-                    '-t',
-                    '2' if search else str(max(1, (os.cpu_count() or 2) // 2)),
-                    '-c',
-                    '4096',
-                    '-np',
-                    '1',
-                    '--no-webui',
-                    '--cache-ram',
-                    '0',
-                ],
-                stdout=s.log,
-                stderr=subprocess.STDOUT,
-                env=env,
-            )
-            for _ in range(1200):
-                if cancel and cancel.is_set():
-                    raise Cancelled()
-                if s.p.poll() is not None:
-                    s.log.seek(0)
-                    L = [l for l in s.log.read().split('\n') if ' E ' in l or 'rror' in l]
-                    raise ScanError(
-                        'The model could not be loaded. '
-                        + (
-                            re.sub(r'^[\d. ]+E ', '', L[0])[:200]
-                            if L
-                            else 'The file may be damaged or of a kind this version does not know.'
-                        )
-                    )
-                try:
-                    if s._call('GET', '/health', t=5)[0] == 200:
-                        return
-                except OSError:
-                    pass
-                time.sleep(0.25)
-            raise ScanError('The model took too long to load.')
+            try:
+                s._start(e, env, search, cancel, plan['args'])
+            except ScanError as x:
+                if plan['backend'] != 'gpu':
+                    raise
+                s._stop()
+                s.backend, s.backend_note = 'cpu', 'The graphics card could not load the model: ' + str(x)[:160]
+                s._start(e, env, search, cancel, gpu.plan([s.model, s.mm], want=False)['args'])
+            if s.backend == 'gpu':
+                state = gpu.assignment(s._startup_log(), plan['args'][1])
+                if state in ('partial', 'none', 'unknown'):
+                    s._stop()
+                    s.backend = 'cpu'
+                    s.backend_note = ('The server did not confirm graphics card use.' if state == 'unknown'
+                                      else 'The server did not offload the full model.')
+                    s._start(e, env, search, cancel, gpu.plan([], want=False)['args'])
         except BaseException:
             s.close()
             raise
+
+    def _capture(s, pipe):
+        # Keep at most 1 MiB of startup evidence in memory. Drain subsequent
+        # output without retaining it: debug logs can include request contents.
+        with pipe:
+            while chunk := pipe.read1(65536):
+                if not s.ready.is_set():
+                    s.startup.extend(chunk)
+                    del s.startup[:-1048576]
+
+    def _startup_log(s):
+        if s.drain:
+            s.ready.set()
+            return bytes(s.startup).decode('utf-8', 'replace')
+        s.log.seek(0)
+        return s.log.read()
+
+    def _finish_drain(s):
+        if s.drain:
+            s.drain.join()
+            s.drain = None
+
+    def _start(s, e, env, search, cancel, device):
+        from .pipeline import Cancelled
+
+        debug = s.backend == 'gpu'
+        s.p = subprocess.Popen(
+            [
+                e,
+                '-m',
+                s.model,
+                *(['--jinja', '--no-warmup'] if search else ['--mmproj', s.mm]),
+                '--host',
+                s.sock,
+                '-t',
+                '2' if search else str(max(1, (os.cpu_count() or 2) // 2)),
+                '-c',
+                '4096',
+                '-np',
+                '1',
+                '--no-webui',
+                '--cache-ram',
+                '0',
+                *device,
+                *(['-lv', '5'] if debug else []),
+            ],
+            stdout=subprocess.PIPE if debug else s.log,
+            stderr=subprocess.STDOUT,
+            env=env,
+        )
+        if debug:
+            s.ready = threading.Event()
+            s.startup = bytearray()
+            s.drain = threading.Thread(target=s._capture, args=(s.p.stdout,), daemon=True)
+            s.drain.start()
+        for _ in range(1200):
+            if cancel and cancel.is_set():
+                raise Cancelled()
+            if s.p.poll() is not None:
+                if s.drain:
+                    s.drain.join()
+                L = [l for l in s._startup_log().split('\n') if ' E ' in l or 'rror' in l]
+                raise ScanError(
+                    'The model could not be loaded. '
+                    + (
+                        re.sub(r'^[\d. ]+E ', '', L[0])[:200]
+                        if L
+                        else 'The file may be damaged or of a kind this version does not know.'
+                    )
+                )
+            try:
+                if s._call('GET', '/health', t=5)[0] == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.25)
+        raise ScanError('The model took too long to load.')
+
+    def _stop(s):
+        """end the server but keep the folder, so it can be started again"""
+        if s.p:
+            s.p.terminate()
+            try:
+                s.p.wait(10)
+            except subprocess.TimeoutExpired:
+                s.p.kill()
+                s.p.wait()
+            s.p = None
+        s._finish_drain()
+        if os.path.exists(s.sock):
+            os.remove(s.sock)
+        s.log.seek(0)
+        s.log.truncate()
 
     def _call(s, m, path, body=None, t=300):
         c = _C(s.sock, t)
@@ -239,6 +324,7 @@ class Reader:
             except subprocess.TimeoutExpired:
                 s.p.kill()
                 s.p.wait()
+        s._finish_drain()
         s.log.close()
         shutil.rmtree(s.d, ignore_errors=True)
 
@@ -277,7 +363,8 @@ def spread(X):
 
 
 def confirm(
-    src, r, langs, path, lines=60, guard=True, progress=lambda d, n, t: None, cancel=None, maxtemp=77, doubts=-1
+    src, r, langs, path, lines=60, guard=True, progress=lambda d, n, t: None, cancel=None, maxtemp=77, doubts=-1,
+    *, text_model='', choice=''
 ):
     """read lines with the model and compare. lines: size of the random sample, 0 for every line.
     doubts: how many lines with open questions are read besides the sample, the least certain first; -1 for all of them.
@@ -320,7 +407,7 @@ def confirm(
     try:
         if 'eng' in langs:
             suggestions, info = proof(
-                path, A, lex, min(48, lines or 48, doubts if doubts > 0 else 48), progress, cancel, maxtemp
+                path, A, lex, min(48, lines or 48, doubts if doubts > 0 else 48), progress, cancel, maxtemp, text_model
             )
             r.notes['context'] = info
             priority = [i for i, a in enumerate(A) if any(id(w) in suggestions for w in a[3])]
@@ -422,6 +509,10 @@ def confirm(
     r.notes['model'] = dict(
         q,
         name=m.name,
+        choice=choice,
+        backend=getattr(m, 'backend', None),
+        backend_note=getattr(m, 'backend_note', ''),
+        listed=getattr(m, 'listed', None),
         whole=len(S) == len(A),
         fixed=fixed,
         skipped=skipped,

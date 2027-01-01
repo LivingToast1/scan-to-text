@@ -4,15 +4,40 @@ import json, os, re
 from .engine import recheck as K, letterfix as F
 
 
-def model_file(folder):
-    from .model import SEARCH_MODEL
+def model_file(folder, want=''):
+    """Resolve a pinned text ID without silently substituting a different model."""
+    from . import chooser, registry, gpu
 
     folder = folder or ''
     if os.path.isfile(folder):
         folder = os.path.dirname(folder)
-    for base in (folder, os.path.expanduser('~/.local/share/scan-to-text/models')):
-        if base and os.path.isfile(os.path.join(base, SEARCH_MODEL)):
-            return os.path.join(base, SEARCH_MODEL)
+    homes = dict.fromkeys(filter(None, (folder, os.path.expanduser(registry.HOME))))
+    if want == chooser.AUTO:
+        available = {}
+        for base in homes:
+            for entry in registry.installed('text', base):
+                available.setdefault(entry['id'], (entry, base))
+        if available:
+            device = gpu.probe()['device'] if gpu.wanted() else None
+            pick = chooser.auto('text', have=[e for e, _ in available.values()],
+                                use_gpu=bool(device), device=device)['entry']
+            if pick:
+                return chooser.path(pick, available[pick['id']][1])
+        return None
+    for entry in registry.MODELS:
+        if entry['role'] == 'text' and (entry['id'] == want if want else entry['default']):
+            for base in homes:
+                file = chooser.path(entry, base)
+                if os.path.isfile(file):
+                    return file  # Reader checks the hash before launching the server.
+
+
+def record(reader, want):
+    from . import registry
+    known = registry.known(os.path.basename(reader.model))
+    return dict(name=reader.name, listed=reader.listed, backend=reader.backend,
+                backend_note=reader.backend_note, choice='automatically' if want == 'auto' else 'by hand' if want else '',
+                sha256=known[1]['sha256'] if known and reader.listed else '')
 
 
 def targets(lines, lex, limit):
@@ -74,12 +99,12 @@ def suggest(model, lines, items):
     return out
 
 
-def proof(path, lines, lex, limit, progress, cancel, maxtemp):
+def proof(path, lines, lex, limit, progress, cancel, maxtemp, text_model=''):
     from .model import Reader
     from .pipeline import cool, Cancelled
 
-    file = model_file(path)
-    info = dict(state='Not installed', checked=0, proposed=0, agreed=0, corrected=0)
+    file = model_file(path, text_model)
+    info = dict(state='Not installed', requested=text_model, checked=0, proposed=0, agreed=0, corrected=0)
     out = {}
     if not file:
         return out, info
@@ -92,6 +117,7 @@ def proof(path, lines, lex, limit, progress, cancel, maxtemp):
         progress(0, len(items), 'Checking doubtful words with Qwen3 locally')
         m = Reader(file, cancel, search=True)
         try:
+            info.update(record(m, text_model))
             for start in range(0, len(items), 8):
                 if cancel and cancel.is_set():
                     raise Cancelled()

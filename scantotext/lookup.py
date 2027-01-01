@@ -72,21 +72,26 @@ def candidates(query, data, label=''):
     return [num for _, num in sorted(hits)[:2]]
 
 
-def tool_query(label, folder, cancel):
-    from .model import Reader, SEARCH_MODEL
+def tool_query(label, folder, cancel, text_model='', info=None):
+    from .model import Reader
+    from .context import model_file, record
     from .pipeline import Cancelled
 
-    folder = folder or ''
-    if os.path.isfile(folder):
-        folder = os.path.dirname(folder)
-    for base in (folder, os.path.expanduser('~/.local/share/scan-to-text/models')):
-        if base and os.path.isfile(os.path.join(base, SEARCH_MODEL)):
-            break
-    else:
+    file = model_file(folder, text_model)
+    if info is not None:
+        info.update(requested=text_model, state='Not installed')
+    if not file:
         return label, 'Catalogue only'
     try:
-        model = Reader(os.path.join(base, SEARCH_MODEL), cancel, search=True)
+        if info is not None:
+            info['state'] = 'Unavailable'
+        model = Reader(file, cancel, search=True)
         try:
+            if info is not None:
+                # Loading the model is not a successful inference. Keep the
+                # state unavailable until the server returns a usable reply;
+                # the desktop still keeps its catalogue-fallback behaviour.
+                info.update(record(model, text_model), state='Unavailable')
             tool = dict(
                 name='search_books',
                 description='Search the public book catalogues for this title.',
@@ -110,7 +115,15 @@ def tool_query(label, folder, cancel):
                 ),
                 t=30,
             )
+            if status != 200 or not isinstance(data, dict):
+                raise ValueError('The local title model did not answer')
             message = data['choices'][0]['message']
+            if not isinstance(message, dict) or not (message.get('tool_calls') or message.get('content')):
+                raise ValueError('The local title model returned no usable message')
+            if info is not None:
+                # A successful local inference without a usable title is a
+                # legitimate catalogue fallback, not an operational failure.
+                info['state'] = 'Catalogue fallback'
             call = message['tool_calls'][0]['function'] if message.get('tool_calls') else json.loads(message['content'])
             args = call['arguments']
             title = (json.loads(args) if isinstance(args, str) else args)['title']
@@ -121,7 +134,9 @@ def tool_query(label, folder, cancel):
                 and 0 < len(title) <= 180
                 and set(words(title)) <= set(words(label))
             ):
-                return title, 'Qwen3'
+                if info is not None:
+                    info['state'] = 'Completed'
+                return title, model.name
         finally:
             model.close()
     except Cancelled:

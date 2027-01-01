@@ -138,7 +138,10 @@ class Program(unittest.TestCase):
             put(d, q, 1000)
             says(d, 'not complete')
             put(d, q, q['size'])
-            self.assertEqual([os.path.basename(x) for x in find(d)], [m['name'], q['name']])
+            self.assertEqual([os.path.basename(x) for x in find(d)], [m['name'], q['name']])  # quick look: size only
+            from scantotext import registry
+
+            self.assertEqual(registry.status(d + '/' + m['name']), 'failed')  # the loader hashes and refuses it
             os.remove(d + '/' + m['name'])
             says(d, 'model file itself is missing')
 

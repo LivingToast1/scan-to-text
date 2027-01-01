@@ -70,3 +70,45 @@ class Lookup(unittest.TestCase):
                 {'choices': [{'message': {'content': '{"name":"browse","arguments":{"title":"Pride"}}'}}]},
             )
             self.assertEqual(lookup.tool_query('Pride and Prejudice', 'folder', None)[1], 'Catalogue fallback')
+
+    def run_tool(self, response=None, *, raises=None):
+        record = dict(name='Qwen3.5-4B-Q4_K_M', listed=True, backend='gpu', choice='by hand', sha256='0' * 64)
+        with patch('os.path.isfile', return_value=True), patch('scantotext.model.Reader') as reader, \
+                patch('scantotext.context.record', return_value=record):
+            if raises:
+                reader.return_value._call.side_effect = raises
+            else:
+                reader.return_value._call.return_value = response
+            info = {}
+            title, name = lookup.tool_query('Pride and Prejudice', 'folder', None, 'qwen3.5-4b', info)
+            return title, name, info
+
+    def test_loaded_model_timeout_is_unavailable(self):
+        _, _, info = self.run_tool(raises=TimeoutError)
+        self.assertEqual(info['state'], 'Unavailable')
+        self.assertEqual(info['name'], 'Qwen3.5-4B-Q4_K_M')
+
+    def test_loaded_model_http_error_is_unavailable(self):
+        _, _, info = self.run_tool((503, {'error': 'offline'}))
+        self.assertEqual(info['state'], 'Unavailable')
+
+    def test_loaded_model_malformed_success_is_unavailable(self):
+        _, _, info = self.run_tool((200, {'choices': []}))
+        self.assertEqual(info['state'], 'Unavailable')
+        _, _, info = self.run_tool((200, {'choices': [{'message': {}}]}))
+        self.assertEqual(info['state'], 'Unavailable')
+
+    def test_loaded_model_unsuitable_title_is_catalogue_fallback(self):
+        _, _, info = self.run_tool((
+            200,
+            {'choices': [{'message': {'content': '{"name":"browse","arguments":{"title":"Pride"}}'}}]},
+        ))
+        self.assertEqual(info['state'], 'Catalogue fallback')
+
+    def test_loaded_model_valid_title_is_completed(self):
+        title, _, info = self.run_tool((
+            200,
+            {'choices': [{'message': {'content': '{"name":"search_books","arguments":{"title":"Pride"}}'}}]},
+        ))
+        self.assertEqual(title, 'Pride')
+        self.assertEqual(info['state'], 'Completed')

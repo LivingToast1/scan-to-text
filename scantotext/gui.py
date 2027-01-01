@@ -61,7 +61,12 @@ class Window(Adw.ApplicationWindow):
         s.page = 1
         s.compare = []
         s.model = config().get('model', '')
-        s.model = s.model if os.path.isdir(s.model) else ''
+        s.model = s.model if os.path.exists(s.model) else ''
+        # the graphics card is used only when the user switched it on; model.Reader reads this
+        os.environ['SCANTOTEXT_GPU'] = '1' if config().get('gpu') else '0'
+        s.choice = ''
+        if config().get('vision'):
+            s.bg(lambda: s.resolve(), lambda r, e: r and s.apply_vision(r))
         s.auto = None
         s.gen = 0
         s.textok = True
@@ -97,6 +102,7 @@ class Window(Adw.ApplicationWindow):
             ('double', s.double, None),
             ('confirm', s.confirm, None),
             ('setup', s.setup, None),
+            ('models', s.models, None),
             ('review', s.review, '<Control>r'),
             ('pdf', lambda *_: s.save('.pdf'), '<Control>e'),
             ('odt', lambda *_: s.save('.odt'), '<Control><Shift>e'),
@@ -254,6 +260,7 @@ class Window(Adw.ApplicationWindow):
         h.pack_start(s.b_open)
         m = Gio.Menu()
         m.append('Set up a local model', 'win.setup')
+        m.append('Models and graphics card', 'win.models')
         m.append('Report a bug on GitHub…', 'win.bug')
         m.append('Report a bad scan on GitHub…', 'win.badscan')
         m.append('Help', 'win.help')
@@ -530,12 +537,190 @@ class Window(Adw.ApplicationWindow):
             except ScanError as e:
                 return s.error(str(e), 'No model was found in this folder')
             s.model = x
-            keep(model=x)
+            s.choice = 'by hand'
+            keep(model=x, **({'vision': ''} if config().get('vision') else {}))
             s.r_model.set_subtitle(m)
             if then:
                 then()
 
         d.select_folder(s, None, f)
+
+    # ---- models and graphics card
+    def resolve(s, device=None):
+        """the reading model for the saved choice (a model the user picked, or Automatic); run off the window's thread"""
+        from . import chooser, gpu
+
+        on = bool(config().get('gpu'))
+        if on and device is None:
+            device = gpu.probe()['device']
+        return chooser.pick('vision', config().get('vision'), use_gpu=on, device=device)
+
+    def apply_vision(s, p):
+        from . import chooser
+
+        if not p['entry']:
+            s.model = s.choice = ''
+            keep(model='')
+            s.r_model.set_subtitle('No verified model installed')
+            return
+        s.model = chooser.path(p['entry'])
+        s.choice = 'automatically' if p['automatic'] else 'by hand'
+        keep(model=s.model)
+        s.r_model.set_subtitle(p['entry']['label'] + (' (automatic: ' + p['why'] + ')' if p['automatic'] else ''))
+
+    def models(s, *_):
+        """every listed model with its download, its test results and its warnings; the graphics-card switch"""
+        from . import chooser, gpu, registry, results
+
+        d = Adw.Dialog(title='Models and graphics card', content_width=640, content_height=760)
+        v = Adw.ToolbarView()
+        v.add_top_bar(Adw.HeaderBar())
+        d.set_child(v)
+        state = dict(device=None, busy=None, stop=None)
+
+        def show(e):
+            a = Adw.Dialog(title='Test results', content_width=560, content_height=520)
+            t = Adw.ToolbarView()
+            t.add_top_bar(Adw.HeaderBar())
+            l = Gtk.Label(label=results.report(e), wrap=True, xalign=0, yalign=0)
+            for m in ('top', 'bottom', 'start', 'end'):
+                getattr(l, 'set_margin_' + m)(18)
+            t.set_content(Gtk.ScrolledWindow(child=l))
+            a.set_child(t)
+            a.present(d)
+
+        def use(role, id):
+            keep(**{role: id})
+            if role == 'vision':
+                s.bg(lambda: s.resolve(state['device']), lambda r, e: (r and s.apply_vision(r), build()))
+            else:
+                build()
+
+        def fetch(e, row):
+            state['busy'], state['stop'] = e['id'], threading.Event()
+
+            def tick(a, b, n):
+                GLib.idle_add(lambda: (row.set_subtitle(f'Downloading {n}: {a * 100 // max(b, 1)} %'), False)[1])
+
+            def done(r, x):
+                state['busy'] = None
+                if x and not isinstance(x, chooser.Stopped):
+                    s.error(str(x), 'The model was not downloaded')
+                if config().get('vision') and e['role'] == 'vision':
+                    return use('vision', config()['vision'])
+                build()
+
+            s.bg(lambda: chooser.download(e, progress=tick, cancel=state['stop']), done)
+            build()
+
+        def drop(e):
+            a = Adw.AlertDialog(heading='Delete ' + e['label'] + '?', body='Its files are removed from this computer. You can download it again.')
+            a.add_response('no', 'Keep')
+            a.add_response('yes', 'Delete')
+            a.set_response_appearance('yes', Adw.ResponseAppearance.DESTRUCTIVE)
+
+            def f(a, r):
+                if r == 'yes':
+                    chooser.remove(e)
+                    if config().get(e['role']) == e['id']:
+                        keep(**{e['role']: chooser.AUTO})
+                    build()
+
+            a.connect('response', f)
+            a.present(d)
+
+        def card(sw, _):
+            if state.get('setting'):
+                return
+            if not sw.get_active():
+                keep(gpu=False)
+                os.environ['SCANTOTEXT_GPU'] = '0'
+                state['device'] = None
+                return use('vision', config().get('vision')) if config().get('vision') else build()
+            sw.set_sensitive(False)
+
+            def done(r, x):
+                sw.set_sensitive(True)
+                if x or not r['ok']:
+                    state['setting'] = True
+                    sw.set_active(False)
+                    state['setting'] = False
+                    return s.error(str(x) if x else r['message'], 'The graphics card cannot be used')
+                keep(gpu=True)
+                os.environ['SCANTOTEXT_GPU'] = '1'
+                state['device'] = r['device']
+                if r['warnings']:
+                    s.error('\n'.join(r['warnings']), 'Some models do not fit on this graphics card')
+                use('vision', config().get('vision')) if config().get('vision') else build()
+
+            s.bg(chooser.enable_gpu, done)
+
+        def build():
+            # the automatic choice verifies files, which can mean hashing gigabytes: never in the window's thread
+            draw(None)
+            on, dev = bool(config().get('gpu')), state['device']
+            s.bg(lambda: {r: chooser.auto(r, use_gpu=on, device=dev) for r, _ in chooser.ROLES}, lambda r, e: r and draw(r))
+
+        def draw(A):
+            p = Adw.PreferencesPage()
+            on = bool(config().get('gpu'))
+            g = Adw.PreferencesGroup(
+                title='Graphics card',
+                description='Off: models run on the processor. On: a model runs on the graphics card when it fits there, which is several times faster. The card is checked when you switch this on and each time a model is loaded.',
+            )
+            r = Adw.SwitchRow(title='Use the graphics card', subtitle=(state['device'] or {}).get('label', '') if on else '')
+            state['setting'] = True
+            r.set_active(on)
+            state['setting'] = False
+            r.connect('notify::active', card)
+            g.add(r)
+            p.add(g)
+            for role, title in chooser.ROLES:
+                want = config().get(role) or ('' if role == 'vision' else chooser.AUTO)
+                g = Adw.PreferencesGroup(
+                    title=title,
+                    description='' if role == 'vision' else 'Used for title lookup and contextual corrections in English.',
+                )
+                a = A[role] if A else dict(entry=None, suggest=None)
+                sub = 'Checking the installed models…' if not A else (a['entry']['label'] + ': ' + a['why']) if a['entry'] else 'No verified model is installed yet. Download one below.'
+                if a['suggest']:
+                    sub += f'. {a["suggest"]["label"]} would be better here; download it to use it'
+                first = Gtk.CheckButton(active=want == chooser.AUTO, valign=Gtk.Align.CENTER, tooltip_text='Let the program choose')
+                first.connect('toggled', lambda b, role=role: b.get_active() and use(role, chooser.AUTO))
+                r = Adw.ActionRow(title='Automatic', subtitle=sub, activatable_widget=first)
+                r.add_prefix(first)
+                g.add(r)
+                for x in chooser.rows(role, use_gpu=on, device=state['device']):
+                    e = x['entry']
+                    sub = f'{x["tag"]}. {x["size"]}. Licence: {x["licence"]}.' + ''.join(' ' + w for w in x['warnings'])
+                    r = Adw.ActionRow(title=x['label'], subtitle='Downloading…' if state['busy'] == x['id'] else sub)
+                    r.set_subtitle_lines(4)
+                    if x['installed']:
+                        b = Gtk.CheckButton(group=first, active=want == x['id'], valign=Gtk.Align.CENTER, tooltip_text='Use this model')
+                        b.connect('toggled', lambda b, role=role, id=x['id']: b.get_active() and use(role, id))
+                        r.add_prefix(b)
+                    b = Gtk.Button(label='Test results', valign=Gtk.Align.CENTER, tooltip_text='What was measured for this model')
+                    b.connect('clicked', lambda _, e=e: show(e))
+                    r.add_suffix(b)
+                    if state['busy'] == x['id']:
+                        b = Gtk.Button(label='Stop', valign=Gtk.Align.CENTER)
+                        b.connect('clicked', lambda *_: state['stop'].set())
+                    elif x['installed']:
+                        b = Gtk.Button(icon_name='user-trash-symbolic', valign=Gtk.Align.CENTER, tooltip_text='Delete this model')
+                        b.connect('clicked', lambda _, e=e: drop(e))
+                    else:
+                        b = Gtk.Button(label='Download', valign=Gtk.Align.CENTER, sensitive=not state['busy'], tooltip_text='Download ' + x['size'])
+                        b.connect('clicked', lambda _, e=e, r=r: fetch(e, r))
+                    r.add_suffix(b)
+                    g.add(r)
+                p.add(g)
+            v.set_content(p)
+
+        build()
+        if config().get('gpu'):
+            s.bg(gpu.probe, lambda r, e: r and r['ok'] and (state.update(device=r['device']), build()))
+        d.connect('closed', lambda *_: state['stop'] and state['stop'].set())
+        d.present(s)
 
     def browse(s, url):
         """open an address in the web browser"""
@@ -822,6 +1007,8 @@ class Window(Adw.ApplicationWindow):
                 tuple(s.compare),
                 workers=s.r_workers.get_selected(),
                 model=s.model,
+                text_model=config().get('text') or 'auto',
+                model_choice=s.choice,
                 lines=s.lines(),
                 lookup=s.lookup.get_active(),
                 book=s.book.get_text(),
@@ -924,7 +1111,8 @@ class Window(Adw.ApplicationWindow):
         o = s.opt
         n = s.lines()
         s.after(
-            lambda c: confirm(s.src, r, o.langs, s.model, n, 'oldspelling' in o.tools, s.tick, c, o.maxtemp),
+            lambda c: confirm(s.src, r, o.langs, s.model, n, 'oldspelling' in o.tools, s.tick, c, o.maxtemp,
+                              text_model=config().get('text') or 'auto', choice=s.choice),
             'Loading the model',
             lambda m: (s.report(), s.tell('Check finished', s.words())),
         )

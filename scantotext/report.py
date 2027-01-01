@@ -45,6 +45,23 @@ def status(notes, key):
     return 'Stopped early' if item.get('stopped') else 'Completed'
 
 
+def used(notes, key='model'):
+    """which model read, whether it is a verified listed one, and what ran it"""
+    m = notes.get(key) or {}
+    if not m.get('name'):
+        return ''
+    out = f'; {m["name"]}'
+    if m.get('listed') is not None:
+        out += ' (verified)' if m['listed'] else ' (untested model)'
+    if m.get('backend'):
+        out += ', on the ' + ('graphics card' if m['backend'] == 'gpu' else 'processor')
+        if m.get('backend_note') and m['backend'] == 'cpu':
+            out += ' (' + m['backend_note'].rstrip('.') + ')'
+    if m.get('choice'):
+        out += ', chosen ' + m['choice']
+    return out
+
+
 def markdown(r, o):
     n = r.notes
     empty = [p for p, pg in zip(r.numbers, r.pages) if not pg and p not in r.errors and p not in n.get('blank', [])]
@@ -68,10 +85,11 @@ def markdown(r, o):
         '- Adaptive contrast: ' + ranges(n.get('contrast', [])),
         f'- Contrast corrections: {len(n.get("contrast_fixes",[]))}',
         '- Likely blank (preserved): ' + ranges(n.get('blank', [])),
-        '- Qwen3 contextual review: ' + ctx.get('state', 'Not run'),
+        '- Title lookup model: ' + (n.get('lookup_model') or {}).get('state', 'Not run') + used(n, 'lookup_model'),
+        '- Contextual review: ' + ctx.get('state', 'Not run') + used(n, 'context'),
         f'- Context candidates checked: {ctx.get("checked",0)}; proposed: {ctx.get("proposed",0)}; image agreement: {ctx.get("agreed",0)}; applied: {ctx.get("corrected",0)}',
         '- Double-check: ' + status(n, 'recheck'),
-        '- Local image model: ' + status(n, 'model'),
+        '- Local image model: ' + status(n, 'model') + used(n),
         f'- Comparison texts used: {n.get("stats",{}).get("texts_used",0)}',
         f'- Letters corrected: {n.get("letters",0)}',
         '- Pages repaired: ' + ranges(n.get('repaired', [])),
@@ -105,7 +123,7 @@ def issue(bad_scan=False, r=None, o=None):
     if r is not None and o is not None:
         body += f'Pages selected: {len(r.numbers)}; failed: {len(r.errors)}\nLevel: {level(o.tools) or "Custom"}\n'
         body += 'Tools: ' + ', '.join(t for t in o.tools if t in BY) + '\n'
-        body += 'Local image model: ' + status(r.notes, 'model') + '\n'
+        body += 'Local image model: ' + status(r.notes, 'model') + used(r.notes) + '\n'
     body += '\nDevice and OS:\nSteps to reproduce:\nExpected result:\nActual result:\n'
     if bad_scan:
         body += 'Affected pages and print quality:\n'

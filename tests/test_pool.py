@@ -16,6 +16,7 @@ class Scheduling(unittest.TestCase):
             context.start()
             self.addCleanup(context.stop)
 
+    @patch('sys.platform', 'linux')
     def test_workers(self):
         with patch.object(os, 'sched_getaffinity', create=True) as affinity, patch(
             'scantotext.capacity.memory_limit', return_value=12
@@ -50,6 +51,7 @@ class Scheduling(unittest.TestCase):
         self.assertEqual(next(items), '3')
         self.assertIsNone(pool.x)
 
+    @patch('scantotext.capacity.detect', new=lambda: (2, 2))
     def test_convert_preserves_requested_order(self):
         release = threading.Event()
 
@@ -68,6 +70,22 @@ class Scheduling(unittest.TestCase):
             result = p.convert(SimpleNamespace(name='test'), options, progress)
         self.assertEqual([int(page[0][0]) for page in result.pages], list(options.pages))
 
+    @patch('sys.platform', 'darwin')
+    def test_mac_pool_uses_system_readings(self):
+        with patch('scantotext.capacity.subprocess.check_output', return_value='4\n4\n'), patch(
+            'scantotext.capacity.memory_limit', return_value=12
+        ), patch.object(os, 'sched_getaffinity', create=True) as affinity:
+            self.assertEqual(p.workers(), 3)
+            affinity.assert_not_called()
+        with patch.object(p.thermal, 'mac_reader') as reader, patch.object(
+            p, '_sensor'
+        ) as sensor, patch.object(p.time, 'sleep') as pause:
+            reader.return_value.side_effect = [3, 2, 1]
+            p.cool(78)
+            self.assertEqual(pause.call_count, 2)
+            sensor.assert_not_called()
+
+    @patch('sys.platform', 'linux')
     def test_thermal_pause(self):
         sensor = mock_open()
         sensor.return_value.read.side_effect = ['78000', '77000', '71000']

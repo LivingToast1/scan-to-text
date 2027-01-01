@@ -34,6 +34,8 @@ class Options:
     force_ocr: bool = False
     lookup: bool = False
     book: str = ''
+    text_model: str = ''  # registry ID, 'auto', or legacy default
+    model_choice: str = ''
 
 
 @dataclass
@@ -474,6 +476,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     P = list(o.pages) or list(range(1, src.n + 1))
     books = {}
     notice = ''
+    lookup_model = {}
     if o.lookup and src.kind == 'pdf':
         from .lookup import tool_query, find, matched
 
@@ -485,7 +488,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
             except Exception:
                 pass
         cool(o.maxtemp, cancel, lambda t: progress(0, len(P), t))
-        query, reader = tool_query(label or src.name, o.model, cancel)
+        query, reader = tool_query(label or src.name, o.model, cancel, o.text_model, lookup_model)
         if cancel and cancel.is_set():
             raise Cancelled()
         from .libraries import expand
@@ -567,6 +570,7 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     n = dict(
         pages=notes,
         lookup=notice,
+        lookup_model=lookup_model,
         blank=[p for p, v in notes.items() if v.get('likely_blank')],
         contrast=[p for p, v in notes.items() if v.get('contrast')],
         contrast_fixes=[[p, *change] for p, v in notes.items() for change in v.get('contrast_fixes', [])],
@@ -588,7 +592,8 @@ def convert(src, o, progress=lambda done, total, text: None, cancel=None, work=N
     if 'confirm' in o.tools:
         from .model import confirm
 
-        confirm(src, r, o.langs, o.model, o.lines, 'oldspelling' in o.tools, progress, cancel, o.maxtemp, o.doubts)
+        confirm(src, r, o.langs, o.model, o.lines, 'oldspelling' in o.tools, progress, cancel, o.maxtemp, o.doubts,
+                text_model=o.text_model, choice=o.model_choice)
     return r
 
 
